@@ -94,7 +94,7 @@ The reasons for these rules are in the Color and Arithmetic sections of [docs/DE
 
 ## Design
 
-[docs/DESIGN.md](docs/DESIGN.md) holds the reasoning behind the crate: the animation mechanism first, then the decisions on sequences, time, the state machine, service timing, hardware abstraction, color, arithmetic and verification. Read it before changing behavior, and keep each reason there rather than restating it in this file. A reason that governs a single declaration belongs in that declaration's rustdoc.
+[docs/DESIGN.md](docs/DESIGN.md) holds the reasoning behind the crate: the animation mechanism first, then the decisions that make it a Rust crate. Read it before changing behavior, and keep each reason there rather than restating it in this file. A reason that governs a single declaration belongs in that declaration's rustdoc.
 
 ---
 
@@ -202,18 +202,18 @@ Tests are organized as **integration tests** in the `tests/` directory:
 - `tests/easing_tests.rs`: Tests for transition curves and within-step progress
 - `tests/common/mod.rs`: Shared test infrastructure (mocks, helpers, constants)
 
-**Total: 133 integration tests**
-
 This organization keeps source files clean and provides true black-box testing of the public API. **`src/` contains no `#[cfg(test)]` blocks, and none should be added.**
 
-Private internals are still covered, by reaching them through the public API rather than by exposing them. `src/fixed.rs` and the easing curves are private, so `tests/easing_tests.rs` drives them through a single BLACK -> WHITE step whose duration matches the Q0.15 scale: the red channel then reads back the eased progress directly, at finer resolution than the value being checked. A mutation of 4 parts in 32768 is detected. Reach for that pattern before concluding something "can only be unit-tested in-file".
+Private internals are still covered, by reaching them through the public API rather than by exposing them; the Verification section of [docs/DESIGN.md](docs/DESIGN.md) shows how for the easing curves and the loop remainder. Reach for that pattern before concluding something "can only be unit-tested in-file".
 
 ### Shared Test Infrastructure
 
 The `tests/common/` module provides reusable test utilities:
 - **`MockLed`** - Records all color changes for verification
-- **Color constants** - `RED`, `GREEN`, `BLUE`, `BLACK`, `YELLOW`
-- **`colors_equal()`** - Per-channel color comparison with epsilon tolerance
+- **Color constants** - `RED`, `GREEN`, `BLUE`, `BLACK`
+- **`colors_equal()`**, **`colors_equal_epsilon()`** - Per-channel color comparison with epsilon tolerance
+- **`channel()`**, **`rgb_f()`**, **`factor()`**, **`bright()`** - Channel values, colors, Q0.15 factors and brightness from `0.0..=1.0` fractions
+- **`BRIGHTNESS_EPSILON`** - Tolerance for colors that have been through brightness scaling
 - **`delay(ms)`** - Builds a `ServiceTiming::Delay` for expected values
 
 Tests have no clock: they keep a `let mut now: u64` and advance it with `+=`.

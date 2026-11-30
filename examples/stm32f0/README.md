@@ -93,7 +93,7 @@ Smooth rainbow animation with interactive color capture using two independent RG
 - LED 1: Continuous red → green → blue rainbow cycle
 - LED 2: Captures and displays current color from LED 1 on button press
 - Independent sequencer control for multi-LED systems
-- Pause/resume with timing compensation
+- Pause/resume, continuing from the paused position
 - SysTick timer with efficient WFI power management
 
 **Behavior:**

@@ -184,7 +184,7 @@ fn function_based_sequence_computes_colors_correctly() {
 
 #[test]
 fn pause_resume_maintains_position() {
-    // BEHAVIOR: Pause/resume compensates for paused duration (no time jumps or drift)
+    // BEHAVIOR: Resume continues from the paused position, however long the pause lasted
     let led = MockLed::new();
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
@@ -492,7 +492,7 @@ fn query_methods_return_correct_state_and_timing_info() {
 
     // Idle state
     assert_eq!(sequencer.state(), SequencerState::Idle);
-    assert!(sequencer.elapsed_time(now).is_none());
+    assert!(sequencer.elapsed_ms(now).is_none());
 
     // Running state
     sequencer.load(sequence);
@@ -502,7 +502,7 @@ fn query_methods_return_correct_state_and_timing_info() {
 
     now += 50;
     sequencer.service(now).unwrap();
-    assert_eq!(sequencer.elapsed_time(now), Some(50));
+    assert_eq!(sequencer.elapsed_ms(now), Some(50));
 }
 
 #[test]
@@ -1150,7 +1150,8 @@ fn brightness_works_with_linear_transitions() {
     ));
 }
 
-/// An endless fade whose color differs at every millisecond of its 3000 ms loop, so a color pins down a position.
+/// An endless fade whose color differs at every millisecond of its 3000 ms loop, so a
+/// color pins down a position.
 fn endless_fade() -> RgbSequence<8> {
     RgbSequence::<8>::builder()
         .step(BLACK, 0, TransitionStyle::Step)
@@ -1210,7 +1211,7 @@ fn pause_and_resume_keep_the_position_however_long_the_pause() {
             sequencer.resume(now).unwrap();
 
             assert_eq!(
-                sequencer.elapsed_time(now),
+                sequencer.elapsed_ms(now),
                 Some(1150),
                 "start {start}, pause {pause}"
             );
@@ -1243,16 +1244,32 @@ fn clock_wrapping_past_u64_max_keeps_elapsed_time() {
         .unwrap();
 
     let now = 499;
-    assert_eq!(sequencer.elapsed_time(now), Some(1000));
+    assert_eq!(sequencer.elapsed_ms(now), Some(1000));
     sequencer.service(now).unwrap();
     assert_eq!(sequencer.current_color(), sequence.evaluate(1000).0);
 }
 
 #[test]
-fn clock_stepping_backwards_never_panics() {
-    // BEHAVIOR: a step back moves the animation back; a step behind the origin completes a finite
-    // sequence and leaves an endless one running
-    let finite = RgbSequence::<8>::builder()
+fn clock_stepping_back_moves_the_animation_back() {
+    // BEHAVIOR: a clock that steps back by b ms, staying ahead of the origin, moves the animation
+    // back by b ms
+    let sequence = endless_fade();
+    let mut sequencer = RgbSequencer::<MockLed, 8>::with_epsilon(MockLed::new(), 0);
+    sequencer.load_and_start(sequence.clone(), 10_000).unwrap();
+
+    sequencer.service(11_500).unwrap();
+    assert_eq!(sequencer.current_color(), sequence.evaluate(1500).0);
+
+    sequencer.service(11_200).unwrap();
+    assert_eq!(sequencer.current_color(), sequence.evaluate(1200).0);
+    assert_eq!(sequencer.state(), SequencerState::Running);
+}
+
+#[test]
+fn clock_stepping_behind_the_origin_completes_a_finite_sequence() {
+    // BEHAVIOR: behind the origin, elapsed time wraps to just under 2^64, past the end of any
+    // finite sequence
+    let sequence = RgbSequence::<8>::builder()
         .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .step(GREEN, 1000, TransitionStyle::Linear)
@@ -1260,16 +1277,11 @@ fn clock_stepping_backwards_never_panics() {
         .landing_color(BLUE)
         .build()
         .unwrap();
-    let mut sequencer = RgbSequencer::<MockLed, 8>::with_epsilon(MockLed::new(), 0);
-    sequencer.load_and_start(finite.clone(), 10_000).unwrap();
-
-    sequencer.service(11_500).unwrap();
-    assert_eq!(sequencer.current_color(), finite.evaluate(1500).0);
-
-    sequencer.service(11_200).unwrap();
-    assert_eq!(sequencer.current_color(), finite.evaluate(1200).0);
-
+    let mut sequencer = RgbSequencer::<MockLed, 8>::new(MockLed::new());
+    sequencer.load_and_start(sequence, 10_000).unwrap();
     let behind_origin = 9_000;
+
+    // Until serviced the sequencer is still running, at the end of the last step.
     assert_eq!(
         sequencer.current_position(behind_origin),
         Some(Position {
@@ -1281,18 +1293,30 @@ fn clock_stepping_backwards_never_panics() {
         sequencer.peek_next_timing(behind_origin),
         Ok(ServiceTiming::Complete)
     );
+
     assert_eq!(
         sequencer.service(behind_origin),
         Ok(ServiceTiming::Complete)
     );
     assert_eq!(sequencer.state(), SequencerState::Complete);
     assert_eq!(sequencer.current_color(), BLUE);
+}
 
-    let mut sequencer = RgbSequencer::<MockLed, 8>::new(MockLed::new());
-    sequencer.load_and_start(endless_fade(), 10_000).unwrap();
+#[test]
+fn clock_stepping_behind_the_origin_leaves_an_endless_sequence_running() {
+    // BEHAVIOR: behind the origin, an endless sequence shows the point of its loop that the
+    // wrapped elapsed time falls on
+    let sequence = endless_fade();
+    let mut sequencer = RgbSequencer::<MockLed, 8>::with_epsilon(MockLed::new(), 0);
+    sequencer.load_and_start(sequence.clone(), 10_000).unwrap();
+
+    let behind_origin = 9_000u64;
+    let wrapped = behind_origin.wrapping_sub(10_000);
+    assert_eq!(sequencer.elapsed_ms(behind_origin), Some(wrapped));
+
     sequencer.service(behind_origin).unwrap();
-    assert!(sequencer.current_position(behind_origin).is_some());
     assert_eq!(sequencer.state(), SequencerState::Running);
+    assert_eq!(sequencer.current_color(), sequence.evaluate(wrapped).0);
 }
 
 /// A 32-bit millisecond counter wraps after 2^32 ms.
@@ -1345,8 +1369,8 @@ fn widened_32_bit_counter_jumps_an_endless_sequence_twice_per_wrap() {
 
         true_clock.service(now).unwrap();
         widened.service(counter).unwrap();
-        let true_position = true_clock.elapsed_time(now).unwrap() % LOOP;
-        let widened_position = widened.elapsed_time(counter).unwrap() % LOOP;
+        let true_position = true_clock.elapsed_ms(now).unwrap() % LOOP;
+        let widened_position = widened.elapsed_ms(counter).unwrap() % LOOP;
         assert_eq!(
             true_clock.current_color(),
             sequence.evaluate(true_position).0
@@ -1386,7 +1410,7 @@ fn widened_32_bit_counter_jumps_an_endless_sequence_twice_per_wrap() {
 }
 
 #[test]
-fn elapsed_time_reports_the_frozen_position_while_paused() {
+fn elapsed_ms_follows_the_playback_state() {
     let sequence = RgbSequence::<8>::builder()
         .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
@@ -1394,23 +1418,23 @@ fn elapsed_time_reports_the_frozen_position_while_paused() {
         .unwrap();
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(MockLed::new());
 
-    assert_eq!(sequencer.elapsed_time(0), None);
+    assert_eq!(sequencer.elapsed_ms(0), None);
     sequencer.load(sequence);
-    assert_eq!(sequencer.elapsed_time(0), None);
+    assert_eq!(sequencer.elapsed_ms(0), None);
 
     sequencer.start(1000).unwrap();
-    assert_eq!(sequencer.elapsed_time(1300), Some(300));
+    assert_eq!(sequencer.elapsed_ms(1300), Some(300));
 
     sequencer.pause(1300).unwrap();
-    assert_eq!(sequencer.elapsed_time(1300), Some(300));
-    assert_eq!(sequencer.elapsed_time(9000), Some(300));
+    assert_eq!(sequencer.elapsed_ms(1300), Some(300));
+    assert_eq!(sequencer.elapsed_ms(9000), Some(300));
 
     sequencer.resume(9000).unwrap();
-    assert_eq!(sequencer.elapsed_time(9100), Some(400));
+    assert_eq!(sequencer.elapsed_ms(9100), Some(400));
 
     sequencer.service(9700).unwrap();
     assert_eq!(sequencer.state(), SequencerState::Complete);
-    assert_eq!(sequencer.elapsed_time(9700), None);
+    assert_eq!(sequencer.elapsed_ms(9700), None);
 }
 
 #[test]
@@ -1432,15 +1456,15 @@ fn handle_action_passes_now_to_time_dependent_actions() {
     sequencer
         .handle_action(SequencerAction::Pause, 800)
         .unwrap();
-    assert_eq!(sequencer.elapsed_time(5000), Some(300));
+    assert_eq!(sequencer.elapsed_ms(5000), Some(300));
 
     sequencer
         .handle_action(SequencerAction::Resume, 2000)
         .unwrap();
-    assert_eq!(sequencer.elapsed_time(2100), Some(400));
+    assert_eq!(sequencer.elapsed_ms(2100), Some(400));
 
     sequencer
         .handle_action(SequencerAction::Restart, 3000)
         .unwrap();
-    assert_eq!(sequencer.elapsed_time(3250), Some(250));
+    assert_eq!(sequencer.elapsed_ms(3250), Some(250));
 }

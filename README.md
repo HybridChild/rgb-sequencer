@@ -16,7 +16,7 @@ A `no_std`-compatible Rust library for controlling RGB LEDs in embedded systems 
 - **Platform independent** - Hardware is abstracted through the `RgbLed` trait, and time is milliseconds from whatever clock the platform has
 - **Smooth color transitions** - Linear interpolation and quadratic easing
 - **Brightness control** - Global brightness adjustment without recreating sequences
-- **Pause/resume** - With timing compensation for perfect continuity
+- **Pause/resume** - Playback continues exactly where it paused
 - **Multi-LED support** - Independent sequencers, command-based control
 - **Drift-free timing** - Time-based color calculation prevents drift and enables true synchronization
 - **Efficient timing** - Service hints enable power-efficient operation

@@ -64,8 +64,8 @@ pub fn colors_equal(a: Rgb, b: Rgb) -> bool {
 ///
 /// Several tests sample a transition at 999/1000 of the way through and assert it
 /// has essentially reached its target, which leaves a residual of ~0.1%. The
-/// tolerance has to sit above that residual: the old f32 epsilon of 0.001 was
-/// exactly on that boundary and passed only by rounding luck.
+/// tolerance has to sit clearly above that residual, or those tests pass or fail on
+/// rounding.
 pub const DEFAULT_TEST_EPSILON: u16 = 128;
 
 /// Compare two colors with custom epsilon
@@ -75,19 +75,18 @@ pub fn colors_equal_epsilon(a: Rgb, b: Rgb, epsilon: u16) -> bool {
 
 /// Converts a 0.0-1.0 fraction to a channel value, for readable test expectations.
 ///
-/// Test cases were originally written against f32 colors; this keeps those
-/// intentions legible (`channel(0.5)` rather than `32768`) without putting any
+/// Keeps expectations legible (`channel(0.5)` rather than `32767`) without putting any
 /// floating point into the library itself.
 pub fn channel(fraction: f32) -> u16 {
     (fraction * 65535.0) as u16
 }
 
-/// Builds a color from 0.0-1.0 fractions, mirroring the old `Srgb::new`.
+/// Builds a color from 0.0-1.0 fractions.
 pub fn rgb_f(r: f32, g: f32, b: f32) -> Rgb {
     Rgb::new(channel(r), channel(g), channel(b))
 }
 
-/// Q0.15 interpolation factor from a 0.0-1.0 fraction, mirroring the old `mix`.
+/// Q0.15 interpolation factor from a 0.0-1.0 fraction.
 pub fn factor(fraction: f32) -> u16 {
     (fraction * 32768.0) as u16
 }

@@ -182,27 +182,27 @@ fn function_based_sequence_applies_function_to_base_color() {
 }
 
 #[test]
-fn function_based_sequence_respects_timing_function() {
-    fn test_color(base: Rgb, _elapsed: u64) -> Rgb {
+fn function_based_sequence_returns_its_timing_function_hint_unchanged() {
+    fn color(base: Rgb, _elapsed: u64) -> Rgb {
         base
     }
 
-    fn test_timing(elapsed: u64) -> ServiceTiming {
-        if elapsed < 1000 {
-            ServiceTiming::Continuous
-        } else {
-            ServiceTiming::Complete
+    fn timing(elapsed: u64) -> ServiceTiming {
+        match elapsed {
+            0..1000 => ServiceTiming::Continuous,
+            1000..2000 => delay(1234),
+            _ => ServiceTiming::Complete,
         }
     }
 
-    let seq = RgbSequence::<8>::from_function(RED, test_color, test_timing);
+    let sequence = RgbSequence::<0>::from_function(RED, color, timing);
 
-    let (_, timing) = seq.evaluate(100);
-    assert_eq!(timing, ServiceTiming::Continuous);
-
-    let (_, timing) = seq.evaluate(1000);
-    assert_eq!(timing, ServiceTiming::Complete);
-    assert!(seq.has_completed(1000));
+    assert_eq!(sequence.evaluate(0).1, ServiceTiming::Continuous);
+    assert_eq!(sequence.evaluate(1500).1, delay(1234));
+    assert_eq!(sequence.evaluate(2000).1, ServiceTiming::Complete);
+    assert_eq!(sequence.evaluate(u64::MAX).1, ServiceTiming::Complete);
+    assert!(!sequence.has_completed(1500));
+    assert!(sequence.has_completed(2000));
 }
 
 #[test]
@@ -220,10 +220,30 @@ fn evaluate_returns_both_color_and_timing() {
     assert!(colors_equal(color, RED));
     assert_eq!(timing, delay(100));
 
-    // During linear transition - should return ZERO for continuous updates
+    // During linear transition - continuous updates
     let (color, timing) = sequence.evaluate(200);
     assert!(colors_equal(color, RED.lerp(GREEN, factor(0.5))));
     assert_eq!(timing, ServiceTiming::Continuous);
+}
+
+#[test]
+fn service_timing_orders_by_urgency() {
+    let ordered = [
+        ServiceTiming::Continuous,
+        delay(1),
+        delay(2),
+        delay(u32::MAX),
+        ServiceTiming::Complete,
+    ];
+    for pair in ordered.windows(2) {
+        assert!(pair[0] < pair[1], "{:?} < {:?}", pair[0], pair[1]);
+    }
+
+    // The hint for several LEDs is the most urgent of theirs.
+    let folded = [delay(500), ServiceTiming::Complete, delay(20)]
+        .into_iter()
+        .min();
+    assert_eq!(folded, Some(delay(20)));
 }
 
 #[test]
@@ -465,25 +485,43 @@ fn infinite_loop_never_completes() {
 }
 
 #[test]
-fn sequence_with_all_zero_duration_steps_completes_immediately() {
-    let sequence = RgbSequence::<8>::builder()
+fn sequence_with_no_length_completes_once_any_time_has_passed() {
+    // BEHAVIOR: with every step zero-duration there is no loop to repeat, so the loop count
+    // makes no difference
+    for loop_count in [
+        LoopCount::Finite(1),
+        LoopCount::Finite(5),
+        LoopCount::Infinite,
+    ] {
+        let sequence = RgbSequence::<4>::builder()
+            .step(RED, 0, TransitionStyle::Step)
+            .unwrap()
+            .step(GREEN, 0, TransitionStyle::Step)
+            .unwrap()
+            .loop_count(loop_count)
+            .build()
+            .unwrap();
+
+        assert_eq!(sequence.evaluate(0), (RED, ServiceTiming::Continuous));
+        assert!(!sequence.has_completed(0), "{loop_count:?}");
+
+        assert_eq!(sequence.evaluate(1), (GREEN, ServiceTiming::Complete));
+        assert!(sequence.has_completed(1), "{loop_count:?}");
+        assert!(sequence.has_completed(u64::MAX), "{loop_count:?}");
+    }
+
+    // A landing color takes the place of the last step's color.
+    let landing = RgbSequence::<4>::builder()
         .step(RED, 0, TransitionStyle::Step)
         .unwrap()
         .step(GREEN, 0, TransitionStyle::Step)
         .unwrap()
-        .loop_count(LoopCount::Finite(1))
         .landing_color(BLUE)
         .build()
         .unwrap();
 
-    let (color, _) = sequence.evaluate(0);
-    assert!(colors_equal(color, RED));
-
-    let (color, _) = sequence.evaluate(1);
-    assert!(colors_equal(color, BLUE));
-
-    let (color, _) = sequence.evaluate(100);
-    assert!(colors_equal(color, BLUE));
+    assert_eq!(landing.evaluate(0), (RED, ServiceTiming::Continuous));
+    assert_eq!(landing.evaluate(1), (BLUE, ServiceTiming::Complete));
 }
 
 #[test]
@@ -726,23 +764,6 @@ fn single_step_infinite_sequence_works_correctly() {
 }
 
 #[test]
-fn sequence_with_many_loops_handles_large_durations_without_overflow() {
-    // Test with many loops to check for potential overflow issues
-    let sequence = RgbSequence::<8>::builder()
-        .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
-        .loop_count(LoopCount::Finite(1000))
-        .build()
-        .unwrap();
-
-    assert!(!sequence.has_completed(99_900));
-    assert!(sequence.has_completed(100_000));
-
-    let (color, _) = sequence.evaluate(50_000);
-    assert!(colors_equal(color, RED));
-}
-
-#[test]
 fn ease_in_transition_accelerates() {
     // BEHAVIOR: EaseIn starts slow and accelerates (quadratic: t²)
     let sequence = RgbSequence::<8>::builder()
@@ -915,8 +936,7 @@ fn easing_loops_correctly() {
     assert!(color_250.r.abs_diff(first_loop_red) < channel(0.01));
 }
 
-// Milliseconds and the loop cap. A loop lasts at most 2^31 ms, because the loop
-// position is a long division whose running remainder is doubled in a `u32`.
+// The 2^31 ms loop cap, and elapsed times far beyond 32 bits.
 
 const MAX_LOOP_MS: u32 = 1 << 31;
 
@@ -1022,9 +1042,9 @@ fn endless_loop_position_matches_a_64_bit_remainder_at_any_elapsed_time() {
 }
 
 #[test]
-fn endless_fade_wraps_from_last_step_at_large_elapsed_times() {
-    // Step 0 fades in from the last step's color on every loop but the first, so the
-    // first loop being `elapsed < loop` must hold far from zero as well.
+fn start_color_applies_to_the_first_loop_only_at_any_elapsed_time() {
+    // BEHAVIOR: step 0 fades in from the start color on the first loop, and from the last
+    // step's color on every later loop, however far from zero it lies
     let sequence = RgbSequence::<4>::builder()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::Linear)
@@ -1078,71 +1098,4 @@ fn finite_sequence_longer_than_32_bits_completes_exactly_at_its_total() {
         assert_eq!(position.current_loop, count - 1);
         assert!(!position.is_complete);
     }
-}
-
-#[test]
-fn sequence_with_no_length_completes_whatever_its_loop_count() {
-    for loop_count in [
-        LoopCount::Finite(1),
-        LoopCount::Finite(5),
-        LoopCount::Infinite,
-    ] {
-        let sequence = RgbSequence::<4>::builder()
-            .step(RED, 0, TransitionStyle::Step)
-            .unwrap()
-            .loop_count(loop_count)
-            .build()
-            .unwrap();
-
-        assert_eq!(sequence.evaluate(0), (RED, ServiceTiming::Continuous));
-        assert!(!sequence.has_completed(0), "{loop_count:?}");
-
-        assert_eq!(sequence.evaluate(1), (RED, ServiceTiming::Complete));
-        assert!(sequence.has_completed(1), "{loop_count:?}");
-        assert!(sequence.has_completed(u64::MAX), "{loop_count:?}");
-    }
-}
-
-#[test]
-fn service_timing_orders_by_urgency() {
-    let ordered = [
-        ServiceTiming::Continuous,
-        delay(1),
-        delay(2),
-        delay(u32::MAX),
-        ServiceTiming::Complete,
-    ];
-    for pair in ordered.windows(2) {
-        assert!(pair[0] < pair[1], "{:?} < {:?}", pair[0], pair[1]);
-    }
-
-    // The hint for several LEDs is the most urgent of theirs.
-    let folded = [delay(500), ServiceTiming::Complete, delay(20)]
-        .into_iter()
-        .min();
-    assert_eq!(folded, Some(delay(20)));
-}
-
-#[test]
-fn function_based_timing_reaches_the_caller_unchanged() {
-    fn color(base: Rgb, _elapsed: u64) -> Rgb {
-        base
-    }
-
-    fn timing(elapsed: u64) -> ServiceTiming {
-        match elapsed {
-            0..1000 => ServiceTiming::Continuous,
-            1000..2000 => delay(1234),
-            _ => ServiceTiming::Complete,
-        }
-    }
-
-    let sequence = RgbSequence::<0>::from_function(RED, color, timing);
-
-    assert_eq!(sequence.evaluate(0).1, ServiceTiming::Continuous);
-    assert_eq!(sequence.evaluate(1500).1, delay(1234));
-    assert_eq!(sequence.evaluate(2000).1, ServiceTiming::Complete);
-    assert_eq!(sequence.evaluate(u64::MAX).1, ServiceTiming::Complete);
-    assert!(!sequence.has_completed(1500));
-    assert!(sequence.has_completed(2000));
 }

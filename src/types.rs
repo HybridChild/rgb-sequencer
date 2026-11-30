@@ -45,7 +45,8 @@ pub struct SequenceStep {
     /// Target color.
     pub color: Rgb,
 
-    /// Step duration in milliseconds (how long to hold for Step, or interpolate over for Linear/easing).
+    /// Step duration in milliseconds (how long to hold for Step, or interpolate over for
+    /// Linear/easing).
     pub duration_ms: u32,
 
     /// Transition style (how to animate to this color).

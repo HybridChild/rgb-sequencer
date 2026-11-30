@@ -6,18 +6,6 @@ An `RgbSequence` describes an animation: a list of color waypoints with duration
 
 An `RgbSequencer` runs one. It owns an LED, holds the state machine and the global brightness, and evaluates the loaded sequence each time you call `service(now)`. A sequence is `Clone`, so the same description can be loaded into several sequencers driving different LEDs.
 
-## Time
-
-The sequencer never reads a clock. Every call that depends on time takes `now`, a `u64` clock reading in milliseconds from whatever clock the platform has, and every duration is a `u32` of milliseconds. The examples below call `millis()` for that reading:
-
-| Platform | `now` |
-|----------|-------|
-| Embassy | `Instant::now().as_millis()` |
-| RP2040 HAL | `timer.get_counter().ticks() / 1000` |
-| SysTick | a `u64` millisecond counter incremented in the interrupt |
-
-Keep the reading 64 bits wide all the way from the hardware. A 32-bit counter cast to `u64` wraps every 49.7 days, and a sequence playing across the wrap jumps; [DESIGN.md](DESIGN.md#time) says exactly how. A step can last up to 49.7 days, and one loop of a sequence up to 2^31 ms (24.8 days); `build()` returns `SequenceError::LoopTooLong` beyond that.
-
 ## Table of Contents
 
 - [Time](#time)
@@ -28,11 +16,23 @@ Keep the reading 64 bits wide all the way from the hardware. A 32-bit counter ca
 - [Predefined Colors](#predefined-colors)
 - [State Machine](#state-machine)
 - [Servicing the Sequencer](#servicing-the-sequencer)
-- [Pause and Resume with Timing Compensation](#pause-and-resume-with-timing-compensation)
+- [Pause and Resume](#pause-and-resume)
 - [Global Brightness Control](#global-brightness-control)
 - [Multi-LED Control](#multi-led-control)
 - [Command-Based Control](#command-based-control)
 - [Querying Sequencer State](#querying-sequencer-state)
+
+## Time
+
+The sequencer never reads a clock. Every call that depends on time takes `now`, a `u64` clock reading in milliseconds from whatever clock the platform has, and every duration is a `u32` of milliseconds. The examples below call `millis()` for that reading:
+
+| Platform | `now` |
+|----------|-------|
+| Embassy | `Instant::now().as_millis()` |
+| RP2040 HAL | `timer.get_counter().ticks() / 1000` |
+| SysTick | a `u64` millisecond counter incremented in the interrupt |
+
+Keep the reading 64 bits wide all the way from the hardware. A 32-bit counter cast to `u64` wraps every 49.7 days, and a sequence playing across the wrap jumps; [DESIGN.md](DESIGN.md#time) says exactly how. One loop of a sequence, and so any one step, lasts at most 2^31 ms (24.8 days); `build()` returns `SequenceError::LoopTooLong` beyond that.
 
 ## Step-Based Sequences
 
@@ -184,8 +184,7 @@ Function-based sequences use custom functions to compute colors algorithmically 
 ```rust
 // Define color function
 fn breathing_effect(base_color: Rgb, elapsed_ms: u64) -> Rgb {
-    // Calculate breathing cycle (4 seconds). Narrowing to u32 keeps the
-    // remainder a 32-bit divide, at the cost of one glitch every 49.7 days.
+    // Calculate breathing cycle (4 seconds), narrowed to u32 as explained below
     let time_in_cycle = (elapsed_ms as u32 % 4000) as f32 / 4000.0;
     let angle = time_in_cycle * 2.0 * core::f32::consts::PI;
     
@@ -272,7 +271,9 @@ This allows for flexible color-agnostic functions:
 ```rust
 // Organic fire flicker using multiple sine waves
 fn fire_flicker(base: Rgb, elapsed_ms: u64) -> Rgb {
-    let t = elapsed_ms as u32 as f32 / 1000.0;
+    // Restart the time base hourly: an f32 holds whole milliseconds only up to
+    // 2^24 (4.7 hours), and the seam is lost in the flicker.
+    let t = (elapsed_ms as u32 % 3_600_000) as f32 / 1000.0;
     
     // Combine multiple frequencies for organic look
     let flicker1 = libm::sinf(t * 7.0);
@@ -397,7 +398,7 @@ The sequencer implements a state machine that validates operation preconditions 
 
 *Call `service()` to update LED after state transition
 
-Calling a method from an invalid state returns `Err(SequencerError::InvalidState)`.
+Calling a method from an invalid state returns `SequencerError::InvalidState`, which names the expected and the actual state.
 
 ### State Transitions vs. LED Updates
 
@@ -490,7 +491,7 @@ The color shown is the color for `now`, so `service()` needs no precise schedule
 
 [The core idea](DESIGN.md#the-core-idea) in DESIGN.md explains why this holds.
 
-## Pause and Resume with Timing Compensation
+## Pause and Resume
 
 Pausing freezes the playback position, and resuming continues from it, as if the pause never occurred.
 
@@ -562,11 +563,9 @@ Use cases:
 
 ## Multi-LED Control
 
-Each sequencer owns its LED. Read the clock once per frame and pass the same `now` to every sequencer, so they stay exactly in sync.
+The library supports multiple patterns for controlling multiple LEDs independently. Each sequencer owns its LED. Read the clock once per frame and pass the same `now` to every sequencer, so they stay exactly in sync.
 
 `ServiceTiming` orders by urgency, `Continuous` < `Delay` (shortest first) < `Complete`, so the hint for several LEDs is the `min` of theirs.
-
-The library supports multiple patterns for controlling multiple LEDs independently.
 
 ### Pattern 1: Separate Sequencers
 
@@ -586,11 +585,20 @@ sequencer_2.start(now)?;
 loop {
     let now = millis();  // One reading for both
 
-    // Combine timing from both sequencers
-    match sequencer_1.service(now)?.min(sequencer_2.service(now)?) {
-        ServiceTiming::Continuous => sleep_ms(16),     // Either has continuous animation
+    // Service the sequencers still running, and combine their timing.
+    // A sequencer that has completed refuses service().
+    let mut timing = ServiceTiming::Complete;
+    if sequencer_1.is_running() {
+        timing = timing.min(sequencer_1.service(now)?);
+    }
+    if sequencer_2.is_running() {
+        timing = timing.min(sequencer_2.service(now)?);
+    }
+
+    match timing {
+        ServiceTiming::Continuous => sleep_ms(16),      // Either has continuous animation
         ServiceTiming::Delay(ms) => sleep_ms(ms.get()), // Sleep until first change
-        ServiceTiming::Complete => break,              // Both done
+        ServiceTiming::Complete => break,               // Both done
     }
 }
 ```
@@ -721,7 +729,7 @@ let color = sequencer.current_color();
 
 // Get elapsed time: since start while running, less any time spent paused,
 // and the frozen position while paused. None in any other state.
-if let Some(elapsed_ms) = sequencer.elapsed_time(now) {
+if let Some(elapsed_ms) = sequencer.elapsed_ms(now) {
     println!("Sequence is {} ms in", elapsed_ms);
 }
 
@@ -764,7 +772,7 @@ loop {
 
 // Detailed timing using find_step_position()
 if let (Some(sequence), Some(elapsed_ms)) =
-    (sequencer.current_sequence(), sequencer.elapsed_time(now))
+    (sequencer.current_sequence(), sequencer.elapsed_ms(now))
 {
     if let Some(pos) = sequence.find_step_position(elapsed_ms) {
         println!("Step {}: {} ms in, {} ms remaining",
@@ -780,4 +788,4 @@ Use cases:
 - **Event detection**: Trigger actions when entering specific steps (play sounds, update UI, log events)
 - **Debugging**: Inspecting sequence state during development
 
-Note: `current_position(now)` returns `None` for function-based sequences since they don't have discrete steps, and once a sequence has completed.
+Note: `current_position(now)` returns `None` for function-based sequences since they don't have discrete steps, and once the sequencer is `Complete`.

@@ -76,7 +76,10 @@ impl core::fmt::Display for SequencerError {
 
 /// Controls a single RGB LED through sequences.
 ///
-/// Methods that depend on time take `now`, the application's clock reading in milliseconds. The sequencer never reads a clock itself, so passing the same `now` to every sequencer serviced in a frame keeps them exactly in sync. Clock arithmetic wraps, so no value of `now` can make a call panic.
+/// Methods that depend on time take `now`, the application's clock reading in
+/// milliseconds. The sequencer never reads a clock itself, so passing the same `now` to
+/// every sequencer serviced in a frame keeps them exactly in sync. Clock arithmetic
+/// wraps, so no value of `now` can make a call panic.
 pub struct RgbSequencer<L: RgbLed, const N: usize> {
     led: L,
     playback: Playback,
@@ -88,7 +91,8 @@ pub struct RgbSequencer<L: RgbLed, const N: usize> {
 
 /// Lifecycle state, carrying the time each state needs.
 ///
-/// A running sequencer has an origin and a paused one has a position, by construction, so neither is ever unwrapped or left stale.
+/// A running sequencer has an origin and a paused one has a position, by construction,
+/// so neither is ever unwrapped or left stale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Playback {
     Idle,
@@ -279,7 +283,8 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
 
     /// Pauses sequence at its position at `now`.
     ///
-    /// The LED keeps its current color, and `resume()` continues from the same position however long the pause lasts.
+    /// The LED keeps its current color, and `resume()` continues from the same position
+    /// however long the pause lasts.
     pub fn pause(&mut self, now: u64) -> Result<(), SequencerError> {
         let Playback::Running { origin } = self.playback else {
             return Err(self.invalid_state("Running"));
@@ -350,8 +355,10 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
 
     /// Returns elapsed time in milliseconds at `now`.
     ///
-    /// When running, returns the time since start, less any time spent paused. When paused, returns the frozen position where playback will resume, whatever `now` is. Returns `None` in any other state.
-    pub fn elapsed_time(&self, now: u64) -> Option<u64> {
+    /// When running, returns the time since start, less any time spent paused. When
+    /// paused, returns the frozen position where playback will resume, whatever `now` is.
+    /// Returns `None` in any other state.
+    pub fn elapsed_ms(&self, now: u64) -> Option<u64> {
         match self.playback {
             Playback::Running { origin } => Some(now.wrapping_sub(origin)),
             Playback::Paused { position } => Some(position),
@@ -387,10 +394,13 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
 
     /// Returns playback position at `now`.
     ///
-    /// When running, returns the position at `now`. When paused, returns the frozen position where the sequence will resume from. Returns `None` if not running or paused, once the sequence has completed, or if the sequence is function-based.
+    /// When running, returns the position at `now`, which is the end of the last step once
+    /// a finite sequence has run its course but not yet been serviced. When paused, returns
+    /// the frozen position where the sequence will resume from. Returns `None` in any other
+    /// state, or if the sequence is function-based.
     #[inline]
     pub fn current_position(&self, now: u64) -> Option<Position> {
-        let elapsed = self.elapsed_time(now)?;
+        let elapsed = self.elapsed_ms(now)?;
         let step_position = self.sequence.as_ref()?.find_step_position(elapsed)?;
 
         Some(Position {
