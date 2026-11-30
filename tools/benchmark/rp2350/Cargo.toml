@@ -7,7 +7,6 @@ edition = "2024"
 rgb-sequencer = { path = "../../..", default-features = false }
 cortex-m = "0.7"
 rtt-target = "0.6.2"
-panic-halt = "1.0.0"
 panic-rtt-target = "0.2"
 
 # RP2350 specific
