@@ -5,21 +5,23 @@ This directory contains tools for analyzing the memory footprint of the **rgb-se
 ## Quick Start
 
 ```bash
-cd size-analysis
+cd tools/binary-analyzer
 ./analyze.sh
 cat report.md
 ```
 
-This builds a minimal reference binary for multiple ARM Cortex-M targets and generates a comparative size report.
+This builds a minimal reference binary for multiple ARM Cortex-M targets and generates a comparative size report. Arguments are passed to cargo: `./analyze.sh --features clock64` measures the same binary with a 64-bit clock.
 
 ## What Gets Analyzed
 
-The analysis uses `size-analysis/minimal/` - a bare-bones embedded binary with:
+The analysis uses `minimal/` - a bare-bones embedded binary with:
 
-- **Single 4-step sequence**: Red → Green → Blue → White with Linear and Step transitions
+- **A 4-step finite sequence**: Red → Green → Blue → White with Linear and Step transitions
 - **All features exercised**: `start_color`, `landing_color`, finite loop count
 - **All API methods exercised**: `load`, `start`, `service`, `pause`, `resume`, `restart`, `state`, `clear`
-- **Minimal trait implementations**: Zero-size stubs for `RgbLed` and `TimeSource` to isolate library overhead
+- **A 2-step endless sequence**, serviced so the loop-position path is linked
+- **An opaque clock**: the time source returns a `core::hint::black_box` value, so LTO cannot evaluate the sequences at compile time. Readings are 32-bit milliseconds, or 64-bit with the `clock64` feature
+- **A zero-size `RgbLed` stub** to isolate library overhead
 - **Multiple targets**: `thumbv6m-none-eabi` (Cortex-M0/M0+) and `thumbv7em-none-eabihf` (Cortex-M4F/M7)
 - **Production optimization**: `opt-level = "z"` with LTO enabled
 
@@ -27,9 +29,10 @@ The analysis uses `size-analysis/minimal/` - a bare-bones embedded binary with:
 
 The generated `report.md` contains:
 
-1. **Target Comparison Table** - Side-by-side Flash/RAM usage for Cortex-M0 vs Cortex-M4F
+1. **Target Comparison Table** - Side-by-side Flash/RAM usage and forbidden-symbol count for Cortex-M0 vs Cortex-M4F
 2. **Per-Target Analysis**:
 - Binary size breakdown (.text, .rodata, .data, .bss)
+- Forbidden symbols: 64-bit division helpers and soft-float routines found in the binary
 - Top 20 largest symbols showing what contributes to Flash usage
 3. **Interpretation Guide**:
 - Test scenario description
