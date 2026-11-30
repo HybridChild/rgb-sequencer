@@ -9,7 +9,7 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MINIMAL_DIR="$SCRIPT_DIR/minimal"
-REPORT="$SCRIPT_DIR/report.md"
+REPORT="$SCRIPT_DIR/../../reports/binary_report.md"
 BINARY_NAME="minimal"
 CARGO_ARGS=(--release --no-default-features "$@")
 
@@ -159,14 +159,15 @@ TOTAL_FLASH=$TOTAL_FLASH
 FORBIDDEN=$FORBIDDEN
 EOF
 
+    # Cargo's progress lines carry build times, which would change the committed report on every run
     # Get Berkeley format size output
-    cargo size --target $TARGET "${CARGO_ARGS[@]}" > "$TMP_DIR/${TARGET}.size.berkeley" 2>&1 || true
+    cargo size --target $TARGET "${CARGO_ARGS[@]}" 2>&1 | grep -v "Finished" > "$TMP_DIR/${TARGET}.size.berkeley" || true
 
     # Get detailed size output
-    cargo size --target $TARGET "${CARGO_ARGS[@]}" -- -A > "$TMP_DIR/${TARGET}.size.detail" 2>&1 || true
+    cargo size --target $TARGET "${CARGO_ARGS[@]}" -- -A 2>&1 | grep -v "Finished" > "$TMP_DIR/${TARGET}.size.detail" || true
 
     # Get bloat output
-    cargo bloat --target $TARGET "${CARGO_ARGS[@]}" -n 20 -w > "$TMP_DIR/${TARGET}.bloat" 2>&1 || echo "Symbol analysis not available (binary may be stripped)" > "$TMP_DIR/${TARGET}.bloat"
+    cargo bloat --target $TARGET "${CARGO_ARGS[@]}" -n 20 -w 2>&1 | grep -v "Finished" > "$TMP_DIR/${TARGET}.bloat" || echo "Symbol analysis not available (binary may be stripped)" > "$TMP_DIR/${TARGET}.bloat"
 
     echo "  ✓ Complete"
 }

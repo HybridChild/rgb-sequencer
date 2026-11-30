@@ -150,7 +150,7 @@ CPU cycles per `service()` call, measured with the [benchmark tool](tools/benchm
 | EaseOut    |    3775 |    19013 |     1996 |     10337 |
 | EaseInOut  |    3780 |    19019 |     2000 |     10330 |
 
-RP2040 (Cortex-M0+, 125 MHz) and RP2350 (Cortex-M33F, 150 MHz). Full results in [rp2040_benchmarks.md](tools/benchmark/rp2040_benchmarks.md) and [rp2350_benchmarks.md](tools/benchmark/rp2350_benchmarks.md).
+RP2040 (Cortex-M0+, 125 MHz) and RP2350 (Cortex-M33F, 150 MHz). Full results in [rp2040_benchmarks.md](reports/rp2040_benchmarks.md) and [rp2350_benchmarks.md](reports/rp2350_benchmarks.md).
 
 Choose a transition style for how it looks, not what it costs: the spread across all four interpolating curves is about 15 cycles on either core, under 1% and within run-to-run variation. Capacity is what drives cost — the step search is linear in `N`, so raising `N` from 4 to 32 adds roughly 15,000 cycles on the M0+ where the transition style is worth 15.
 

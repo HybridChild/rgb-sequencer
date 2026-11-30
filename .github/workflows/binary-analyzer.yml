@@ -72,7 +72,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: binary-analyzer-report
-          path: tools/binary-analyzer/report.md
+          path: reports/binary_report.md
           retention-days: 90
 
       - name: Post PR comment
@@ -81,7 +81,7 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const reportPath = 'tools/binary-analyzer/report.md';
+            const reportPath = 'reports/binary_report.md';
             const report = fs.readFileSync(reportPath, 'utf8');
 
             // Extract the summary (header + Target Comparison table, before individual target sections)

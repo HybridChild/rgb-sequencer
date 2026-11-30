@@ -48,14 +48,14 @@ Use the provided scripts to run benchmarks and save results to markdown files:
 # RP2040 (Pico)
 cd tools/benchmark/rp2040
 ./run_benchmark.sh
-# Saves results to `tools/benchmark/rp2040_benchmarks.md`
+# Saves results to `reports/rp2040_benchmarks.md`
 ```
 
 ```bash
 # RP2350 (Pico 2)
 cd tools/benchmark/rp2350
 ./run_benchmark.sh
-# Saves results to `tools/benchmark/rp2350_benchmarks.md`
+# Saves results to `reports/rp2350_benchmarks.md`
 ```
 
 Generated markdown reports include timestamp and toolchain metadata. Results can be committed to track performance over time.
