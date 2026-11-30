@@ -4,7 +4,7 @@ This file provides guidance to Claude Code when working with this repository.
 
 ## Development Approach
 
-**rgb-sequencer** is an embedded RGB LED animation library. The core functionality is complete and well-tested.
+**rgb-sequencer** is an embedded RGB LED animation library.
 
 **Maintenance Philosophy:**
 - **Stability over features** - Avoid unnecessary changes to working code
@@ -322,8 +322,6 @@ tools/
 ---
 
 ## Contributing Workflow
-
-**Library Status:** Active development
 
 **For contributions:**
 1. Follow existing architectural patterns (see [docs/DESIGN.md](docs/DESIGN.md))
