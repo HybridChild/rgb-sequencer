@@ -62,10 +62,10 @@ The analysis measures **rgb-sequencer's baseline overhead** using minimal stub i
 
 ## Forbidden Symbols
 
-The library links no 64-bit division helper (`__aeabi_uldivmod`, `__aeabi_ldivmod`, `u64_div_rem` and their kin) and no soft-float routine (`__divsf3`, `__addsf3`, `__mulsf3`, `__aeabi_f*` and their kin) on any target. All color math is fixed-point integer arithmetic whose intermediates fit in 32 bits, and the loop position of an endless sequence is a 32-bit long division over the 64-bit clock reading. A 64-bit divide alone costs about 900 B on ARMv6-M, so the analysis fails if one appears.
+The library links no 64-bit division helper (`__aeabi_uldivmod`, `__aeabi_ldivmod`, `u64_div_rem` and their kin) and no soft-float routine (`__divsf3`, `__addsf3`, `__mulsf3`, `__aeabi_f*` and their kin) on any target. All color math is fixed-point integer arithmetic whose intermediates fit in 32 bits, and the loop position of an endless sequence is a 32-bit long division over the 64-bit elapsed time. A 64-bit divide alone costs about 900 B on ARMv6-M, so the analysis fails if one appears.
 
 The two targets are compared because ARMv6-M lacks instructions ARMv7E-M has (notably hardware divide), so the non-FPU build carries 32-bit division support routines the other does not.
 
 To minimize overhead:
-- Keep sequences small — `N` dominates RAM, and the step search is linear
+- Size `N` to the longest sequence you need, since `N` dominates RAM
 - Choose transition styles for their appearance; they are not a meaningful size or speed lever

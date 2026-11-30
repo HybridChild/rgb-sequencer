@@ -59,7 +59,7 @@ Everything the library does rests on this property. Because a lookup is stateles
 
 - **Animation cannot drift.** A late `service()` looks up the real time and gets the color for now, not the color it would have shown a frame ago. Lateness costs one late frame, never a slowly growing error.
 - **Sequencers stay exactly in sync.** Two sequencers started with the same clock reading and serviced with the same clock readings show the same point of their sequences forever, because neither is counting. Both are looking up.
-- **Pause and resume are an origin shift.** Pausing stops moving the place being pointed at. Resuming moves the origin forward by however long playback stood still, so the pointer carries on from where it stopped.
+- **Pause and resume are an origin shift.** Pausing records how far into the timeline playback had got. Resuming sets a new origin that far behind the present, so the pointer carries on from where it stopped.
 - **Timing hints come from the table.** The whole timeline is known in advance, so the lookup that finds a color also finds when it next changes. At 550 ms above, red holds for another 150 ms, and the library can say so.
 
 #### Elapsed time and the origin
@@ -151,7 +151,7 @@ Nothing in the picture holds a clock. The time enters as `now` with each call, a
 One call to `service(now)`, end to end. Every decision in Part 2 has its place somewhere on this path.
 
 1. **Elapsed time.** The sequencer must be running, and refuses the call otherwise. Elapsed time is `now − origin`.
-2. **Completion and loop position.** A finite step sequence whose elapsed time has reached `loop × count` is complete: its color is the landing color, its hint says complete, and the call goes on at step 6. Otherwise the position is elapsed time folded into the loop, and the sequence is on its first loop while elapsed time is less than one loop. A function-based sequence skips steps 2 to 5 and calls its two functions with the elapsed time instead.
+2. **Completion and loop position.** A finite step sequence whose elapsed time has reached `loop × count` is complete, and so is a sequence with no length once any time has passed: its color is the landing color or its last step's, its hint says complete, and the call goes on at step 6. Otherwise the position is elapsed time folded into the loop, and the sequence is on its first loop while elapsed time is less than one loop. A function-based sequence skips steps 2 to 5 and calls its two functions with the elapsed time instead.
 3. **Step search.** The steps are walked in order, adding up their durations, until one ends after the position. That is the active step, and the position minus the step's start is the time into it.
 4. **Color.** A `Step` shows its own color. A fade computes its progress, eases it, and interpolates each channel from the previous color: the preceding step's, or for step 0 the last step's, or the start color if this is the first loop and the sequence has one.
 5. **Timing hint.** A `Step` reports the time left until it ends. A fade reports that the color is changing continuously.
@@ -187,7 +187,7 @@ Steps 2 to 5 are Part 1's lookup. They are a pure function of elapsed time, and 
 
 **Capacity `N` is a compile-time maximum.** The steps live in a `heapless::Vec<SequenceStep, N>` inside the sequence, so a sequence is a self-contained value. It can be built on the stack, cloned into several sequencers and sent through a channel, with no lifetime anywhere. The price is that every sequence of a type reserves room for `N` steps, at 12 bytes each, whether it uses them or not. Function-based sequences have no steps and use `N = 0`.
 
-**The step search is linear.** LED animations use few steps, and at those counts a walk from the start beats a binary search. Each step costs a 32-bit add and compare. A binary search would need a table of step start times stored in every sequence and more code, and its branching costs more than it saves at these sizes. Cost grows with the number of steps, as the [RP2040](../reports/rp2040_benchmarks.md) and [RP2350](../reports/rp2350_benchmarks.md) results show. An animation that needs dozens of waypoints is usually better written as a function.
+**The step search is linear.** Each step it passes costs a 32-bit add and compare. A binary search would need a table of step start times stored in every sequence, and more code, to speed up a search over the few steps LED animations use. Cost grows with the number of steps, as the [RP2040](../reports/rp2040_benchmarks.md) and [RP2350](../reports/rp2350_benchmarks.md) results show. An animation that needs dozens of waypoints is usually better written as a function.
 
 **The functions are `fn` pointers:** `fn(Rgb, u64) -> Rgb` for color and `fn(u64) -> ServiceTiming` for timing. A closure that captures nothing coerces to one.
 
@@ -202,14 +202,14 @@ The base color parameter lets one function serve many colors. Elapsed time is a 
 **A clock reading is a `u64` of milliseconds, passed in as `now`.**
 
 - A 64-bit millisecond count does not wrap in any span a device runs for, so an endless sequence stays correct on a device that is never switched off.
-- Rust's embedded clocks already hand out 64-bit time. Embassy's `Instant::as_millis()` goes in as it is, esp-hal's instants are 64-bit too, and the RP2040's 64-bit microsecond timer needs only a division by 1000.
+- Rust's embedded clocks already hand out 64-bit time. Embassy's `Instant::as_millis()` goes in as it is, esp-hal's instants are 64-bit too, and the RP2040's 64-bit microsecond timer converts with a division by 1000, a 64-bit divide the application makes once per reading.
 - A reading passed in is one reading per frame. Every sequencer serviced in a frame sees the same instant, which is what [exact sync](#a-sequence-is-a-lookup-table-not-a-tape) needs.
 - Tests pass plain numbers and need no mock clock.
 - The sequencer holds no reference to a clock, so it has no lifetime. It can sit in a `static` behind a mutex, in an RTIC resource or in an Embassy task.
 
 Milliseconds are the resolution because nothing in an LED animation is finer. A frame at 60 fps lasts about 17 ms.
 
-**Durations are `u32` milliseconds.** A step may last 49.7 days, far beyond any LED animation, and a step stays at 12 bytes.
+**Durations are `u32` milliseconds**, so a step stays at 12 bytes. A step is part of a loop, so it lasts at most as long as one, 24.8 days, far beyond any LED animation.
 
 **A loop lasts at most 2^31 ms (24.8 days), and `build()` enforces it.** The loop position is a 64-bit remainder found by long division (see [arithmetic](#arithmetic)), whose running remainder is doubled at every step. The remainder stays below the loop length, so doubling it fits a `u32` only when the loop is at most 2^31. A finite sequence's total length, `loop × count`, is then below 2^63 and is computed in 64 bits.
 
@@ -228,11 +228,11 @@ Milliseconds are the resolution because nothing in an LED animation is finer. A 
 - A borrowed time source gives the sequencer a lifetime and keeps it out of a `static`.
 - A `const fn` cannot call a trait method, so a sequence built from generic durations can never be a constant.
 
-**Never store a clock in the sequencer.** Each sequencer would read the clock separately, so two `start()` calls a few cycles apart would get different origins, and two LEDs meant to run in step would not. Tests would need a global mock clock, and a stored reference brings the lifetime back.
+**Never store a clock in the sequencer.** A sequencer that reads the clock itself loses every reason above for passing the reading in: two `start()` calls a few cycles apart get different origins, tests need a mock clock, and the stored reference brings the lifetime back.
 
 **Never take a 32-bit clock.** An endless sequence started at boot jumps phase every 49.7 days on a device that stays up, and no arithmetic on a 32-bit reading can tell a wrap from a clock that stepped back.
 
-**Units are bare integers with `_ms` names:** `duration_ms`, `time_in_step_ms`, `loop_duration_ms()`. `now` is the one exception, since it is always a clock reading in milliseconds. A `Millis` newtype would check units at compile time, but every call site would wrap its reading to guard against a mistake that shows on the first frame: an animation running a thousand times too fast or too slow.
+**Units are bare integers with `_ms` names:** `duration_ms`, `time_in_step_ms`, `loop_duration_ms()`, `elapsed_ms()`. `now` is the one exception, since it is always a clock reading in milliseconds. A `Millis` newtype would check units at compile time, but every call site would wrap its reading to guard against a mistake that shows on the first frame: an animation running a thousand times too fast or too slow.
 
 ### The sequencer
 
@@ -242,7 +242,7 @@ strip-sequencer goes the other way on purpose, with one bit of state and no refu
 
 **Transitions change state, and `service()` writes the LED.** `start`, `pause`, `resume` and `restart` touch only the state, so several sequencers can be moved together and then serviced in one pass with one `now`. `stop()` and `clear()` are the exceptions and write black at once. A sequencer they leave `Loaded` or `Idle` is never serviced again, so without that write the LED would hold its last color indefinitely.
 
-**The state carries its time.** Internally the running state is `Running { origin: u64 }` and the paused state is `Paused { position: u64 }`, alongside `Idle`, `Loaded` and `Complete`, and `state()` reports the public `SequencerState` without the fields. This is [the origin and position](#elapsed-time-and-the-origin) of Part 1 as a Rust type. No field is stale in some states, and no time value is ever unwrapped, because a running sequencer has an origin by construction. `elapsed_time(now)` reads the same enum. It returns `now − origin` while running and the frozen position while paused, which is where playback will resume. Otherwise it returns `None`, since an idle, loaded or complete sequencer is at no point of its timeline. `current_position(now)` follows the same rule.
+**The state carries its time.** Internally the running state is `Running { origin: u64 }` and the paused state is `Paused { position: u64 }`, alongside `Idle`, `Loaded` and `Complete`, and `state()` reports the public `SequencerState` without the fields. This is [the origin and position](#elapsed-time-and-the-origin) of Part 1 as a Rust type. No field is stale in some states, and no time value is ever unwrapped, because a running sequencer has an origin by construction. `elapsed_ms(now)` and `current_position(now)` read the same enum, so they report a point of the timeline in exactly the two states that have one.
 
 **Write suppression.** The sequencer remembers the last color it wrote and skips the write when every channel is within `epsilon` of it. Many LEDs sit behind I2C or SPI drivers, where a write costs far more than an evaluation, and on most frames of a slow fade a 16-bit channel moves by a fraction of a visible step. The price is that the LED can rest up to `epsilon − 1` counts from the exact color. The default, 64, is a quarter of one 8-bit step. An epsilon of 0 writes on every call.
 
@@ -256,7 +256,7 @@ strip-sequencer goes the other way on purpose, with one bit of state and no refu
 - **`Delay(NonZeroU32)`**: the color holds for exactly this many milliseconds. A step table's delay comes from the table ([the core idea](#a-sequence-is-a-lookup-table-not-a-tape)), so it is exact. Waking early costs a call that changes nothing. Waking late shows the next color late, but correctly.
 - **`Complete`**: nothing will change again, and the sequencer is `Complete`.
 
-The variants are declared in order of urgency and derive `Ord`, so `Continuous < Delay(1) < Delay(2) < … < Complete`, and the hint for several LEDs is the `min` of theirs. `Delay` is non-zero because a zero delay is a busy loop under a misleading name, and `Continuous` is the one way to say "now". A timing function returns the same type, so its hint reaches the caller unchanged, with no sentinel to translate.
+The variants are ordered by urgency, so the hint for several LEDs is the `min` of theirs. A timing function returns the same type, so its hint reaches the caller unchanged, with no sentinel to translate.
 
 ### Hardware abstraction
 
@@ -266,7 +266,7 @@ The LED is a trait and time is not, because the two differ in kind. An LED carri
 
 ### Several LEDs and commands
 
-One `now` per frame is how [exact sync](#a-sequence-is-a-lookup-table-not-a-tape) is used in practice. Read the clock once, service every sequencer with that reading, and fold their hints with `min`. Sequencers started with the same `now` then stay in step for as long as they run.
+Read the clock once per frame, service every sequencer with that reading, and fold their hints with `min`. That is how [exact sync](#a-sequence-is-a-lookup-table-not-a-tape) is used in practice.
 
 `SequencerAction` is a sequencer's control methods as a value, and `SequencerCommand` pairs an action with an LED identifier of the application's choosing. A command can then travel through a channel from wherever the decision is made to the task that owns the sequencers. `handle_action(action, now)` takes `now` because `Start`, `Pause`, `Resume` and `Restart` need it, and one signature for every action keeps dispatch to a single call. `Load` carries its sequence by value, because the sequencer owns its sequence and a channel needs an owned message. The price is that every action is as large as a sequence of `N` steps.
 
@@ -281,23 +281,15 @@ One `now` per frame is how [exact sync](#a-sequence-is-a-lookup-table-not-a-tape
 
 **Interpolation works on the channel values as given.** A fade moves each channel linearly between the stored values, which an LED reads as gamma-encoded. A fade in linear light would look more even, since a red-to-green fade here dips at its midpoint, but it would cost a linearize and a re-encode per channel per frame, and it would build one transfer curve into every LED. **Never add gamma conversion to the library.** An LED whose curve needs correcting corrects it in its `RgbLed`.
 
-**The HSV helpers are integer.** Hue spans the whole `u16` range as one turn of the wheel, so rotation is plain wrapping addition. Multiplying the hue by 6 puts the sector in the high bits and the position within it in the low 16, so no division is needed.
-
 ### Arithmetic
 
 **Integer only.** `src/` has no floating point, so no soft-float helper is linked on any target. A user's effect function may still use `f32` and `libm`; that cost is the user's to choose.
 
-**Every intermediate fits in 32 bits**, apart from the 64-bit additions, subtractions and comparisons on clock values. A 64-bit divide links `compiler_builtins`' `u64_div_rem`, about 900 B, so the library uses none.
+**Every intermediate fits in 32 bits**, apart from the 64-bit additions, subtractions and comparisons on clock values. A 64-bit divide links `compiler_builtins`' `u64_div_rem`, about 900 B, so the library uses none. The one place a 64-bit value meets a division, the loop position, is a long division in base 2 that is exact and costs the same at any uptime. Its quotient is the loop number, computed only where it is reported. `service()` never needs it, because "first loop" is `elapsed < loop`.
 
-**Two scales, never unified.** `FULL` = 65535 is the scale for channel values and for factors such as brightness, so full brightness leaves a color exactly unchanged. `ONE` = 32768 is the Q0.15 scale for progress and easing. Q0.15 rather than Q0.16 because the easing curves square their input: `32768²` is 2^30, while `65536²` does not fit a `u32`. Q0.15 also keeps both ends exact, `ease(0) = 0` and `ease(ONE) = ONE`, so every fade lands precisely on its target.
+**Two scales, never unified.** `FULL` = 65535 is the scale for channel values and for factors such as brightness, so full brightness leaves a color exactly unchanged. `ONE` = 32768 is the Q0.15 scale for progress and easing, which squares into a `u32` and keeps both ends of every curve exact, so every fade lands precisely on its target.
 
-**The easings are quadratic.** `EaseIn`, `EaseOut` and `EaseInOut` have power-of-two coefficients, so each is a multiply and shifts, with the widest intermediate 2^31. Cubic, sine and other curves belong in function-based sequences, where whoever wants one pays for it.
-
-**Progress needs only a 32-bit divide.** `progress_q15` reduces the time into the step and the step's duration by a shared right shift to 17 bits before dividing. The shift keeps their ratio, and it engages only for steps over about 131 s, where 17 bits still resolve finer than Q0.15.
-
-**Division by 65535 is a multiply and shifts.** A Cortex-M0 has no divide instruction, so a literal `/ 65535` is a library call per channel. `scale_channel` uses the reciprocal series rounded to nearest, and `div_65535` uses it truncated, matching `/ 65535` bit for bit.
-
-**The loop position is `remainder(elapsed, loop)`,** a long division in base 2. One 32-bit `%` reduces the high word, then the low word's 32 bits are brought down one at a time, each doubling the running remainder and subtracting the loop when it fits. It is exact, links no 64-bit divide, and costs the same at any uptime. It works bit by bit rather than several bits per `%` because each `%` is a library call on a Cortex-M0. The loop number is the quotient of the same division, saturating at `u32::MAX`, and is computed only where it is reported. `service()` never needs it, because "first loop" is `elapsed < loop`.
+The primitives that keep to these rules, and the reason behind each, are in `src/fixed.rs`.
 
 ### Verification
 
@@ -309,7 +301,7 @@ One `now` per frame is how [exact sync](#a-sequence-is-a-lookup-table-not-a-tape
 
 ### Relationship to strip-sequencer
 
-The two crates are siblings, not layers. strip-sequencer brings StripSequencer's strip mechanism to Rust, and this crate drives single LEDs.
+The two crates are siblings, not layers. strip-sequencer brings the strip mechanism of StripSequencer, a C++ library, to Rust, and this crate drives single LEDs.
 
 They share the ecosystem shape: `no_std`, no `unsafe`, `defmt` behind a feature, tests in `tests/`, and MIT OR Apache-2.0. They also share the time contract: a `u64` millisecond `now` passed into every call, `u32` durations, wrapping clock arithmetic and the long-division loop position.
 

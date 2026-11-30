@@ -4,10 +4,12 @@
 
 //! `no_std` RGB LED animation library for embedded systems.
 //!
-//! Provides step-based and function-based color sequences with a trait abstraction for LED hardware.
+//! Provides step-based and function-based color sequences with a trait abstraction for
+//! LED hardware.
 //! Zero heap allocation, platform-independent, and entirely free of floating-point math.
 //!
-//! The library never reads a clock: each call that depends on time takes `now`, a `u64` clock reading in milliseconds, and every duration is a `u32` of milliseconds.
+//! The library never reads a clock: each call that depends on time takes `now`, a `u64`
+//! clock reading in milliseconds, and every duration is a `u32` of milliseconds.
 //!
 //! # Core Types
 //!
@@ -20,8 +22,6 @@
 //! # Color Helpers
 //!
 //! - **`colors`** module - HSV color space helpers for intuitive color creation
-//!
-//! All color math is fixed-point integer arithmetic - no soft-float emulation on any target.
 
 pub mod color;
 pub mod colors;

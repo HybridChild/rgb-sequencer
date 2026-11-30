@@ -56,7 +56,7 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
   .step(RED, 500, TransitionStyle::Linear)?
   ```
 
-- **`start`, `pause`, `resume`, `restart`, `load_and_start`, `service`, `peek_next_timing`, `elapsed_time` and `current_position`** take `now`, a `u64` clock reading in milliseconds.
+- **`start`, `pause`, `resume`, `restart`, `load_and_start`, `service`, `peek_next_timing` and `current_position`** take `now`, a `u64` clock reading in milliseconds.
 
   ```rust
   // Before
@@ -73,7 +73,16 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
   // Before
   sequencer.handle_action(command.action)?;
   // After
-  sequencer.handle_action(command.action, Instant::now().as_millis())?;
+  sequencer.handle_action(command.action, millis())?;
+  ```
+
+- **`elapsed_time()`** is `elapsed_ms(now)`, returning an `Option<u64>` of milliseconds.
+
+  ```rust
+  // Before
+  let elapsed = sequencer.elapsed_time();
+  // After
+  let elapsed_ms = sequencer.elapsed_ms(millis());
   ```
 
 - **`ServiceTiming::Delay`** holds a `NonZeroU32` of milliseconds.
@@ -103,7 +112,9 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
   RgbSequencer8<Led>
   ```
 
-- **Durations in the API** are `u32` milliseconds named `_ms`: `SequenceStep::duration_ms`, `StepPosition::time_in_step_ms` and `time_until_step_end_ms`, `RgbSequence::loop_duration_ms()`. `RgbSequence::evaluate` returns `(Rgb, ServiceTiming)`.
+- **Durations in the API** are `u32` milliseconds named `_ms`: `SequenceStep::duration_ms`, `StepPosition::time_in_step_ms` and `time_until_step_end_ms`, `RgbSequence::loop_duration_ms()`.
+
+- **`RgbSequence::evaluate`, `find_step_position` and `has_completed`** take the elapsed time as a `u64` of milliseconds, and `evaluate` returns `(Rgb, ServiceTiming)`.
 
 - **The clock** must be a `u64` of milliseconds. A 32-bit tick counter has to be widened to 64 bits where it is counted, not cast at the call: cast, it wraps every 49.7 days and a sequence playing across the wrap jumps.
 
@@ -117,7 +128,7 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
 
 ### Changed
 
-- `elapsed_time` while paused reports the paused position, where playback will resume. It and `current_position` return `None` once the sequence has completed.
+- `elapsed_ms` while paused reports the paused position, where playback will resume. It and `current_position` return `None` once the sequencer is `Complete`.
 - A pause long enough to overflow the old instant type no longer makes `resume` jump forward. Clock arithmetic wraps, so no value of `now` can make a call panic.
 - The binary analyzer fails if a 64-bit divide or soft-float routine is linked, and CI builds the benchmarks. Tool reports are tracked in `reports/`.
 - `examples/rp-pico` no longer depends on `fugit`.

@@ -16,7 +16,7 @@ pub enum SequencerAction<const N: usize> {
     Stop,
     /// Pause at current color (requires `Running` state).
     Pause,
-    /// Resume from pause with timing compensation.
+    /// Resume from the paused position (requires `Paused` state).
     Resume,
     /// Restart from beginning (from `Running`, `Paused`, or `Complete`).
     Restart,

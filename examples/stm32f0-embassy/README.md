@@ -75,7 +75,7 @@ Smooth rainbow animation with interactive color capture using two independent RG
 - LED 1: Continuous red → green → blue rainbow cycle
 - LED 2: Captures and displays current color from LED 1 on button press with smooth 2s transition
 - Enum wrapper collection (`AnyLed`) for managing TIM1 and TIM3 LEDs together
-- Pause/resume control with timing compensation
+- Pause/resume control, continuing from the paused position
 - Query-response pattern using channels and signals
 - Embassy async tasks for coordinated control
 

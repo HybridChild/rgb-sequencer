@@ -249,10 +249,8 @@ impl<const N: usize> RgbSequence<N> {
 
     /// Interpolates color within an interpolating step, with easing applied.
     ///
-    /// Interpolates each channel directly for computational efficiency (3 multiplies +
-    /// 3 adds, all 32-bit integer). While not perceptually uniform (e.g., red→green may
-    /// appear darker at midpoint), this avoids expensive gamma correction or LAB color
-    /// space conversions, keeping it cheap even on cores without an FPU.
+    /// Each channel moves linearly on its stored value, with no conversion to linear
+    /// light; the Color section of docs/DESIGN.md gives the reason.
     #[inline]
     fn interpolate_color(&self, step_index: usize, time_in_step_ms: u32, first_loop: bool) -> Rgb {
         let step = &self.steps[step_index];
@@ -420,7 +418,9 @@ impl<const N: usize> SequenceBuilder<N> {
         self
     }
 
-    /// Sets start color for smooth entry into first step (first loop only, Linear transitions only).
+    /// Sets the color the first step fades in from on the first loop.
+    ///
+    /// The first step must fade; `build()` rejects a start color before a `Step`.
     pub fn start_color(mut self, color: Rgb) -> Self {
         self.start_color = Some(color);
         self
