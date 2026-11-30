@@ -3,9 +3,6 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use rgb_sequencer::{Rgb, SequencerCommand8};
 
-// Re-export the time types from the library
-pub use stm32f0_embassy::time_wrapper::{EmbassyDuration, EmbassyInstant, EmbassyTimeSource};
-
 /// Which LED to target with a command
 #[derive(Debug, Clone, Copy, PartialEq, Eq, defmt::Format)]
 pub enum LedId {
@@ -19,7 +16,7 @@ pub enum LedId {
 /// but we need an additional GetColor command for querying LED state.
 pub enum ExtendedCommand {
     /// Standard sequencer command targeting a specific LED with 8-step capacity
-    Sequencer(SequencerCommand8<LedId, EmbassyDuration>),
+    Sequencer(SequencerCommand8<LedId>),
 
     /// Query the current color of a specific LED
     /// Response will be sent via the provided signal

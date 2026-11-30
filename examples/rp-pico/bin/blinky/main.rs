@@ -14,14 +14,13 @@ use rp_pico::hal::{
 use rtt_target::{rprintln, rtt_init_print};
 
 use rp_pico_examples::rgb_led::PwmRgbLed;
-use rp_pico_examples::time::{Duration, HardwareTimer, Instant};
 
 use rgb_sequencer::{
-    BLACK, LoopCount, RgbSequence8, RgbSequencer8, ServiceTiming, TimeDuration, TransitionStyle,
+    BLACK, LoopCount, RgbSequence8, RgbSequencer8, ServiceTiming, TransitionStyle,
     colors::{degrees, hue},
 };
 
-pub const FRAME_RATE_MS: u64 = 16;
+pub const FRAME_RATE_MS: u32 = 16;
 
 /// Type alias for the RGB LED using PWM channels
 pub type Led1 = PwmRgbLed<
@@ -102,47 +101,34 @@ fn main() -> ! {
     // Create RGB LED (common anode = true)
     let led_1 = PwmRgbLed::new(red_channel, green_channel, blue_channel, true);
 
-    // Create hardware timer
+    // The RP2040 timer counts microseconds in 64 bits; the sequencer takes milliseconds
     let timer = Timer::new(pac.TIMER, &mut pac.RESETS, &clocks);
-    let time_source = HardwareTimer::new(timer);
+    let millis = || timer.get_counter().ticks() / 1000;
 
     rprintln!("=== Hardware Ready ===");
 
     // Create sequencer
-    let mut sequencer: RgbSequencer8<Instant, Led1, HardwareTimer> =
-        RgbSequencer8::new(led_1, &time_source);
+    let mut sequencer: RgbSequencer8<Led1> = RgbSequencer8::new(led_1);
 
     // Create a sequence
-    let sequence = RgbSequence8::<Duration>::builder()
-        .step(
-            hue(degrees(60)),
-            Duration::from_millis(0),
-            TransitionStyle::Step,
-        )
+    let sequence = RgbSequence8::builder()
+        .step(hue(degrees(60)), 0, TransitionStyle::Step)
         .unwrap() // Yellow
-        .step(BLACK, Duration::from_millis(1000), TransitionStyle::Linear)
+        .step(BLACK, 1000, TransitionStyle::Linear)
         .unwrap() // Fade out
-        .step(
-            hue(degrees(180)),
-            Duration::from_millis(0),
-            TransitionStyle::Step,
-        )
+        .step(hue(degrees(180)), 0, TransitionStyle::Step)
         .unwrap() // Cyan
-        .step(BLACK, Duration::from_millis(1000), TransitionStyle::Linear)
+        .step(BLACK, 1000, TransitionStyle::Linear)
         .unwrap() // Fade out
-        .step(
-            hue(degrees(300)),
-            Duration::from_millis(0),
-            TransitionStyle::Step,
-        )
+        .step(hue(degrees(300)), 0, TransitionStyle::Step)
         .unwrap() // Purple
-        .step(BLACK, Duration::from_millis(1000), TransitionStyle::Linear)
+        .step(BLACK, 1000, TransitionStyle::Linear)
         .unwrap() // Fade out
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
 
-    sequencer.load_and_start(sequence).unwrap();
+    sequencer.load_and_start(sequence, millis()).unwrap();
 
     rprintln!("Sequence started");
 
@@ -150,14 +136,14 @@ fn main() -> ! {
     let mut delay = Delay::new(core.SYST, clocks.system_clock.freq().to_Hz());
 
     loop {
-        match sequencer.service().unwrap() {
+        match sequencer.service(millis()).unwrap() {
             ServiceTiming::Continuous => {
                 // Linear transition - maintain frame rate
-                delay.delay_ms(FRAME_RATE_MS as u32);
+                delay.delay_ms(FRAME_RATE_MS);
             }
-            ServiceTiming::Delay(delay_duration) => {
+            ServiceTiming::Delay(hold_ms) => {
                 // Step transition - delay for the specified time
-                delay.delay_ms(delay_duration.as_millis() as u32);
+                delay.delay_ms(hold_ms.get());
             }
             ServiceTiming::Complete => {
                 // Sequence complete

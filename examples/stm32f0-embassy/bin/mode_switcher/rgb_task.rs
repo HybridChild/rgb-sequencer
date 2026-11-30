@@ -2,10 +2,10 @@ use defmt::info;
 use embassy_futures::select::{Either, select};
 use embassy_stm32::peripherals::TIM3;
 use embassy_stm32::timer::simple_pwm::SimplePwm;
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use rgb_sequencer::{Rgb, RgbLed, RgbSequencer8, ServiceTiming};
 
-use crate::types::{EmbassyInstant, EmbassyTimeSource, RGB_COMMAND_CHANNEL};
+use crate::types::RGB_COMMAND_CHANNEL;
 
 // ============================================================================
 // PWM-based RGB LED implementation for Embassy
@@ -64,11 +64,8 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
     // Create LED wrapper (common anode = true)
     let led_1 = EmbassyPwmRgbLed::new(pwm_tim3, max_duty_tim3, true);
 
-    // Create time source
-    let time_source = EmbassyTimeSource::new();
-
     // Create sequencer
-    let mut sequencer = RgbSequencer8::<EmbassyInstant, _, _>::new(led_1, &time_source);
+    let mut sequencer = RgbSequencer8::new(led_1);
 
     info!("Sequencer created");
 
@@ -85,28 +82,30 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
         {
             Either::First(command) => {
                 info!("Handling command");
+                let now = Instant::now().as_millis();
 
                 // Use the library's handle_action method!
                 // The Load action will load and start the sequence
                 match command.action {
                     rgb_sequencer::SequencerAction8::Load(seq) => {
-                        if let Err(e) = sequencer.load_and_start(seq) {
+                        if let Err(e) = sequencer.load_and_start(seq, now) {
                             info!("Load and start error: {:?}", e);
                         }
                     }
                     _ => {
-                        if let Err(e) = sequencer.handle_action(command.action) {
+                        if let Err(e) = sequencer.handle_action(command.action, now) {
                             info!("Action error: {:?}", e);
                         }
                     }
                 }
 
                 // Service to set color and get delay
-                next_service_delay = service_and_get_delay(&mut sequencer);
+                next_service_delay = service_and_get_delay(&mut sequencer, now);
             }
             Either::Second(_) => {
                 // Time to service the sequencer
-                next_service_delay = service_and_get_delay(&mut sequencer);
+                let now = Instant::now().as_millis();
+                next_service_delay = service_and_get_delay(&mut sequencer, now);
             }
         }
     }
@@ -114,20 +113,21 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
 
 /// Service the sequencer and return the appropriate delay.
 fn service_and_get_delay(
-    sequencer: &mut RgbSequencer8<EmbassyInstant, EmbassyPwmRgbLed<TIM3>, EmbassyTimeSource>,
+    sequencer: &mut RgbSequencer8<EmbassyPwmRgbLed<TIM3>>,
+    now: u64,
 ) -> Duration {
     if !sequencer.is_running() {
         return Duration::from_secs(3600);
     }
 
-    match sequencer.service() {
+    match sequencer.service(now) {
         Ok(ServiceTiming::Continuous) => {
             // Linear transition - service at ~60fps
             Duration::from_millis(16)
         }
         Ok(ServiceTiming::Delay(delay)) => {
             // Step transition - use the delay
-            delay.0
+            Duration::from_millis(delay.get().into())
         }
         Ok(ServiceTiming::Complete) => {
             info!("Sequence completed");

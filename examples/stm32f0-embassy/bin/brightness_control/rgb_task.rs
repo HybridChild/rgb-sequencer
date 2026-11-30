@@ -2,12 +2,12 @@ use defmt::info;
 use embassy_futures::select::{Either, select};
 use embassy_stm32::peripherals::TIM3;
 use embassy_stm32::timer::simple_pwm::SimplePwm;
-use embassy_time::{Duration, Timer};
+use embassy_time::{Instant, Timer};
 use rgb_sequencer::{
     LoopCount, Rgb, RgbLed, RgbSequence8, RgbSequencer8, ServiceTiming, TransitionStyle,
 };
 
-use crate::types::{EmbassyDuration, EmbassyTimeSource, RGB_COMMAND_CHANNEL};
+use crate::types::RGB_COMMAND_CHANNEL;
 
 // ============================================================================
 // PWM-based RGB LED implementation for Embassy
@@ -60,43 +60,43 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> RgbLed for EmbassyPwm
 // ============================================================================
 
 /// Create a colorful rainbow sequence that cycles through hues
-fn create_rainbow_sequence() -> RgbSequence8<EmbassyDuration> {
+fn create_rainbow_sequence() -> RgbSequence8 {
     use rgb_sequencer::colors::{degrees, hue};
 
     RgbSequence8::builder()
         .step(
             hue(degrees(0)), // Red
-            EmbassyDuration(Duration::from_millis(2000)),
+            2000,
             TransitionStyle::Linear,
         )
         .unwrap()
         .step(
             hue(degrees(60)), // Yellow
-            EmbassyDuration(Duration::from_millis(2000)),
+            2000,
             TransitionStyle::Linear,
         )
         .unwrap()
         .step(
             hue(degrees(120)), // Green
-            EmbassyDuration(Duration::from_millis(2000)),
+            2000,
             TransitionStyle::Linear,
         )
         .unwrap()
         .step(
             hue(degrees(180)), // Cyan
-            EmbassyDuration(Duration::from_millis(2000)),
+            2000,
             TransitionStyle::Linear,
         )
         .unwrap()
         .step(
             hue(degrees(240)), // Blue
-            EmbassyDuration(Duration::from_millis(2000)),
+            2000,
             TransitionStyle::Linear,
         )
         .unwrap()
         .step(
             hue(degrees(300)), // Magenta
-            EmbassyDuration(Duration::from_millis(2000)),
+            2000,
             TransitionStyle::Linear,
         )
         .unwrap()
@@ -112,16 +112,15 @@ pub async fn rgb_task(pwm: SimplePwm<'static, TIM3>, max_duty: u32) {
     // Create LED wrapper (common anode = true)
     let led = EmbassyPwmRgbLed::new(pwm, max_duty, true);
 
-    // Create time source
-    static TIME_SOURCE: EmbassyTimeSource = EmbassyTimeSource;
-
     // Create sequencer
-    let mut sequencer = RgbSequencer8::new(led, &TIME_SOURCE);
+    let mut sequencer = RgbSequencer8::new(led);
 
     // Load and start the rainbow sequence
     let sequence = create_rainbow_sequence();
     info!("Loading rainbow sequence...");
-    sequencer.load_and_start(sequence).unwrap();
+    sequencer
+        .load_and_start(sequence, Instant::now().as_millis())
+        .unwrap();
 
     info!("RGB task ready - running rainbow sequence");
 
@@ -135,7 +134,7 @@ pub async fn rgb_task(pwm: SimplePwm<'static, TIM3>, max_duty: u32) {
         {
             Either::First(command) => {
                 // Handle command using built-in dispatcher
-                match sequencer.handle_action(command.action) {
+                match sequencer.handle_action(command.action, Instant::now().as_millis()) {
                     Ok(_) => {
                         info!("Command handled successfully");
                     }
@@ -147,7 +146,7 @@ pub async fn rgb_task(pwm: SimplePwm<'static, TIM3>, max_duty: u32) {
             Either::Second(_) => {
                 // Service the sequencer
                 if sequencer.is_running() {
-                    match sequencer.service() {
+                    match sequencer.service(Instant::now().as_millis()) {
                         Ok(ServiceTiming::Continuous) => {
                             // Continue at current frame rate
                         }

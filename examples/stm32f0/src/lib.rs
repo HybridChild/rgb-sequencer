@@ -1,4 +1,4 @@
 #![no_std]
 
+pub mod clock;
 pub mod rgb_led;
-pub mod time_source;

@@ -47,7 +47,7 @@ Simple LED sequencing with blocking delays. Perfect starting point for learning 
 - Single RGB LED with colorful sequence (yellow, cyan, purple)
 - Infinite loop with Step and Linear transitions
 - Blocking approach using HAL's `Delay`
-- Manual time source (counter-based, no interrupts)
+- Clock kept by the loop itself, advanced by each delay (no SysTick interrupt)
 - Zero-duration steps for instant color changes
 
 **Behavior:**

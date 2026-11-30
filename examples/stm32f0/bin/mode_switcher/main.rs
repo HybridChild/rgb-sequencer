@@ -5,8 +5,6 @@ use cortex_m_rt::entry;
 use panic_halt as _;
 use rtt_target::{rprintln, rtt_init_print};
 
-use stm32f0::time_source::HalTimeSource;
-
 mod app_state;
 mod button;
 mod hardware_setup;
@@ -17,7 +15,7 @@ use app_state::AppState;
 /// SysTick interrupt handler - called every 1ms
 #[cortex_m_rt::exception]
 fn SysTick() {
-    stm32f0::time_source::tick();
+    stm32f0::clock::tick();
 }
 
 #[entry]
@@ -30,11 +28,8 @@ fn main() -> ! {
     let hw = hardware_setup::init_hardware();
     rprintln!("Hardware initialized successfully");
 
-    // Create time source
-    let time_source = HalTimeSource::new();
-
     // Initialize application state and run
-    let mut app = AppState::new(hw, &time_source);
+    let mut app = AppState::new(hw);
 
     rprintln!("=== System Ready ===");
     rprintln!("Press button to cycle through modes:");

@@ -3,9 +3,6 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use rgb_sequencer::SequencerCommand8;
 
-// Re-export the time types from the library
-pub use stm32f0_embassy::time_wrapper::{EmbassyDuration, EmbassyTimeSource};
-
 /// Brightness levels that can be selected
 #[derive(Debug, Clone, Copy, PartialEq, defmt::Format)]
 pub enum BrightnessLevel {
@@ -61,8 +58,5 @@ pub static BUTTON_SIGNAL: Signal<ThreadModeRawMutex, ()> = Signal::new();
 
 /// Channel for sending commands from app_logic_task to rgb_task
 /// Uses () as LED ID for single-LED scenario
-pub static RGB_COMMAND_CHANNEL: Channel<
-    ThreadModeRawMutex,
-    SequencerCommand8<(), EmbassyDuration>,
-    2,
-> = Channel::new();
+pub static RGB_COMMAND_CHANNEL: Channel<ThreadModeRawMutex, SequencerCommand8<()>, 2> =
+    Channel::new();
