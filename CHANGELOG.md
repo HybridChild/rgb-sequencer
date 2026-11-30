@@ -6,6 +6,122 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+Time is a plain `u64` of milliseconds, passed as `now` into each call that depends on it, and every duration is a `u32` of milliseconds. Applications no longer write adapter types for their clock. A sequencer has no lifetime, so it can live in a `static`, and one clock reading per frame keeps several LEDs exactly in sync. `service()` no longer converts each step's duration through the platform's time type, which cost a 64-bit division per step for any tick that is not a millisecond, and no 64-bit divide is linked whatever clock the application has. [docs/DESIGN.md](docs/DESIGN.md) gives the reasons.
+
+Flash, measured with `tools/binary-analyzer` (a finite and an endless sequence, opaque clock reading, rustc 1.100.0):
+
+| Target | Before, `u32` ms clock | Before, `u64` ms clock | After |
+|--------|------------------------|------------------------|-------|
+| `thumbv6m-none-eabi` (Cortex-M0/M0+) | 3720 B | 5000 B | **3268 B** |
+| `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 3212 B | 4460 B | **2764 B** |
+
+The 64-bit clock builds linked `__aeabi_uldivmod` and `u64_div_rem`; no build links them now.
+
+`service()` cycles at the last step's midpoint, measured with `tools/benchmark`. The earlier numbers used a `u64` microsecond clock, as the rp-pico example did, and rustc 1.97.1:
+
+| Core | Transition | N=4 | N=8 | N=16 | N=32 |
+|------|------------|-----|-----|------|------|
+| RP2040 (Cortex-M0+) | Step | 3185 → 595 | 5360 → 650 | 9716 → 738 | 18420 → 915 |
+| RP2040 (Cortex-M0+) | Linear | 3767 → 745 | 5940 → 799 | 10739 → 889 | 19005 → 1065 |
+| RP2350 (Cortex-M33F) | Step | 1705 → 391 | 2898 → 419 | 5280 → 474 | 10053 → 581 |
+| RP2350 (Cortex-M33F) | Linear | 1989 → 450 | 3180 → 478 | 5565 → 534 | 10337 → 640 |
+
+Each step the search visits costs about 11 cycles on RP2040 and 7 on RP2350, down from about 540 and 300.
+
+RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Against a `u32` clock, steps and sequences are the same size as before.
+
+| Type | Before | After |
+|------|--------|-------|
+| `SequenceStep` | 16 B | 12 B |
+| `RgbSequence<4>` | 120 B | 104 B |
+| `RgbSequencer<_, 4>` (3 B LED) | 176 B | 136 B |
+
+### Breaking
+
+- **Constructing a sequencer** takes only the LED.
+
+  ```rust
+  // Before
+  let mut sequencer = RgbSequencer8::new(led, &timer);
+  // After
+  let mut sequencer = RgbSequencer8::new(led);
+  ```
+
+- **Step durations** are `u32` milliseconds.
+
+  ```rust
+  // Before
+  .step(RED, Duration::from_millis(500), TransitionStyle::Linear)?
+  // After
+  .step(RED, 500, TransitionStyle::Linear)?
+  ```
+
+- **`start`, `pause`, `resume`, `restart`, `load_and_start`, `service`, `peek_next_timing`, `elapsed_time` and `current_position`** take `now`, a `u64` clock reading in milliseconds.
+
+  ```rust
+  // Before
+  sequencer.start()?;
+  sequencer.service()?;
+  // After
+  sequencer.start(millis())?;
+  sequencer.service(millis())?;
+  ```
+
+- **`handle_action`** takes `now` too, used by `Start`, `Pause`, `Resume` and `Restart`.
+
+  ```rust
+  // Before
+  sequencer.handle_action(command.action)?;
+  // After
+  sequencer.handle_action(command.action, Instant::now().as_millis())?;
+  ```
+
+- **`ServiceTiming::Delay`** holds a `NonZeroU32` of milliseconds.
+
+  ```rust
+  // Before
+  ServiceTiming::Delay(d) => sleep_ms(d.as_millis()),
+  // After
+  ServiceTiming::Delay(ms) => sleep_ms(ms.get()),
+  ```
+
+- **Function-based sequences** take `fn(Rgb, u64) -> Rgb` and `fn(u64) -> ServiceTiming`. The timing function returns what `service()` returns.
+
+  ```rust
+  // Before
+  fn timing(_elapsed: Duration) -> Option<Duration> { Some(Duration::ZERO) }
+  // After
+  fn timing(_elapsed_ms: u64) -> ServiceTiming { ServiceTiming::Continuous }
+  ```
+
+- **Generic parameters** for time are gone from every type and alias: `RgbSequencer<L, N>`, `RgbSequence<N>`, `SequenceStep`, `StepPosition`, `SequencerAction<N>`, `SequencerCommand<Id, N>`, `RgbSequencer8<L>`, `RgbSequence8`, `SequencerAction8`, `SequencerCommand8<Id>` and the other aliases.
+
+  ```rust
+  // Before
+  RgbSequencer8<'static, Instant, Led, Timer>
+  // After
+  RgbSequencer8<Led>
+  ```
+
+- **Durations in the API** are `u32` milliseconds named `_ms`: `SequenceStep::duration_ms`, `StepPosition::time_in_step_ms` and `time_until_step_end_ms`, `RgbSequence::loop_duration_ms()`. `RgbSequence::evaluate` returns `(Rgb, ServiceTiming)`.
+
+- **The clock** must be a `u64` of milliseconds. A 32-bit tick counter has to be widened to 64 bits where it is counted, not cast at the call: cast, it wraps every 49.7 days and a sequence playing across the wrap jumps.
+
+- **`TimeSource`, `TimeInstant`, `TimeDuration`** and the `time` module are removed. `ServiceTiming` is exported from the crate root and `types`, not from `sequencer`.
+
+### Added
+
+- `SequenceError::LoopTooLong`, returned by `build()` when a loop lasts more than 2^31 ms (24.8 days).
+- `PartialOrd` and `Ord` on `ServiceTiming`, ordered by urgency, so the hint for several LEDs is the `min` of theirs.
+- `docs/DESIGN.md`, the animation mechanism and the reasons behind the design.
+
+### Changed
+
+- `elapsed_time` while paused reports the paused position, where playback will resume. It and `current_position` return `None` once the sequence has completed.
+- A pause long enough to overflow the old instant type no longer makes `resume` jump forward. Clock arithmetic wraps, so no value of `now` can make a call panic.
+- The binary analyzer fails if a 64-bit divide or soft-float routine is linked, and CI builds the benchmarks. Tool reports are tracked in `reports/`.
+- `examples/rp-pico` no longer depends on `fugit`.
+
 ## [0.3.0] - 2026-08-01
 
 Replaces all floating-point color math with fixed-point integer arithmetic and drops the `palette` dependency. On Cortex-M0/M0+ this removes the software float emulation routines (`__divsf3`, `__addsf3`, `__mulsf3`) entirely.

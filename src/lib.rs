@@ -7,6 +7,8 @@
 //! Provides step-based and function-based color sequences with a trait abstraction for LED hardware.
 //! Zero heap allocation, platform-independent, and entirely free of floating-point math.
 //!
+//! The library never reads a clock: each call that depends on time takes `now`, a `u64` clock reading in milliseconds, and every duration is a `u32` of milliseconds.
+//!
 //! # Core Types
 //!
 //! - **`Rgb`** - 16-bit-per-channel color (`0..=65535`)

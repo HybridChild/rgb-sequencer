@@ -13,7 +13,7 @@ A `no_std`-compatible Rust library for controlling RGB LEDs in embedded systems 
 
 **Key features:**
 - **No floating point** - All color math is fixed-point integer arithmetic, so nothing pulls in soft-float emulation on Cortex-M0/M0+
-- **Platform independent** - Hardware is abstracted through traits for LEDs and time systems
+- **Platform independent** - Hardware is abstracted through the `RgbLed` trait, and time is milliseconds from whatever clock the platform has
 - **Smooth color transitions** - Linear interpolation and quadratic easing
 - **Brightness control** - Global brightness adjustment without recreating sequences
 - **Pause/resume** - With timing compensation for perfect continuity
@@ -32,7 +32,7 @@ rgb-sequencer = "0.3"
 ### Minimal Example
 ```rust
 use rgb_sequencer::{
-    Rgb, RgbSequencer8, RgbSequence8, RgbLed, ServiceTiming, TimeSource,
+    Rgb, RgbSequencer8, RgbSequence8, RgbLed, ServiceTiming,
     TransitionStyle, LoopCount, WHITE, BLACK
 };
 
@@ -49,41 +49,32 @@ impl RgbLed for MyLed {
     }
 }
 
-// 2. Implement the TimeSource trait for your timing system. MyInstant implements
-//    TimeInstant, and the duration type it reports implements TimeDuration.
-struct MyTimer;
-impl TimeSource<MyInstant> for MyTimer {
-    fn now(&self) -> MyInstant {
-        // Return current time
-    }
-}
-
-// 3. Create a blinking sequence. The 8 is the step capacity, fixed at compile
-//    time - this sequence uses two of the eight slots.
+// 2. Create a blinking sequence. Durations are milliseconds. The 8 is the step
+//    capacity, fixed at compile time - this sequence uses two of the eight slots.
 let sequence = RgbSequence8::builder()
-    .step(WHITE, MyDuration::from_millis(500), TransitionStyle::Step).unwrap()  // White
-    .step(BLACK, MyDuration::from_millis(500), TransitionStyle::Step).unwrap()  // Off
-    .loop_count(LoopCount::Infinite)                                            // Loop indefinitely
+    .step(WHITE, 500, TransitionStyle::Step).unwrap()  // White
+    .step(BLACK, 500, TransitionStyle::Step).unwrap()  // Off
+    .loop_count(LoopCount::Infinite)                   // Loop indefinitely
     .build()
     .unwrap();
 
-// 4. Create sequencer and start
+// 3. Create sequencer and start. millis() stands for your platform's clock:
+//    a u64 of milliseconds, passed in wherever time matters.
 let led = MyLed { /* ... */ };
-let timer = MyTimer;
-let mut sequencer = RgbSequencer8::new(led, &timer);
+let mut sequencer = RgbSequencer8::new(led);
 
-sequencer.load_and_start(sequence).unwrap();
+sequencer.load_and_start(sequence, millis()).unwrap();
 
-// 5. Service in your main loop and use timing hint for optimal sleep duration
+// 4. Service in your main loop and use timing hint for optimal sleep duration
 loop {
-    match sequencer.service().unwrap() {
+    match sequencer.service(millis()).unwrap() {
         ServiceTiming::Continuous => {
             // Linear transition - sleep for desired frame rate
             sleep_ms(16);  // ~60 FPS
         }
-        ServiceTiming::Delay(duration) => {
+        ServiceTiming::Delay(ms) => {
             // Step transition - sleep for exact duration
-            sleep_ms(duration.as_millis());
+            sleep_ms(ms.get());
         }
         ServiceTiming::Complete => {
             // Sequence finished
@@ -100,7 +91,7 @@ loop {
 
 ## Memory Impact
 
-**Planning tool**: Use the [sizeof-calculator](tools/sizeof-calculator/README.md) to estimate RAM costs for different sequence capacities and duration types. Runs instantly on your host machine.
+**Planning tool**: Use the [sizeof-calculator](tools/sizeof-calculator/README.md) to estimate RAM costs for different sequence capacities and LED types. Runs instantly on your host machine.
 
 **Binary analysis**: Use the [binary-analyzer](tools/binary-analyzer/README.md) to measure Flash/RAM overhead on embedded ARM targets with symbol-level breakdowns.
 
@@ -133,10 +124,10 @@ Measured with [binary-analyzer](tools/binary-analyzer/README.md) against a minim
 
 | Target | Flash |
 |--------|-------|
-| `thumbv6m-none-eabi` (Cortex-M0/M0+, no FPU) | 2104 B |
-| `thumbv7em-none-eabihf` (Cortex-M4F/M7, FPU) | 1828 B |
+| `thumbv6m-none-eabi` (Cortex-M0/M0+, no FPU) | 3268 B |
+| `thumbv7em-none-eabihf` (Cortex-M4F/M7, FPU) | 2764 B |
 
-Dropping `f32` cut the non-FPU build by 44% — the `__divsf3`/`__addsf3`/`__mulsf3` emulation routines it used to carry are gone entirely.
+The reference binary drives a finite and an endless sequence through every API method, with the clock reading hidden from the optimizer. Neither target links a soft-float routine or a 64-bit divide. Full report in [binary_report.md](reports/binary_report.md).
 
 ### Timing
 
@@ -144,15 +135,15 @@ CPU cycles per `service()` call, measured with the [benchmark tool](tools/benchm
 
 | Transition | M0+ N=4 | M0+ N=32 | M33F N=4 | M33F N=32 |
 |------------|--------:|---------:|---------:|----------:|
-| Step       |    3185 |    18420 |     1705 |     10053 |
-| Linear     |    3767 |    19005 |     1989 |     10337 |
-| EaseIn     |    3772 |    19000 |     1995 |     10341 |
-| EaseOut    |    3775 |    19013 |     1996 |     10337 |
-| EaseInOut  |    3780 |    19019 |     2000 |     10330 |
+| Step       |     595 |      915 |      391 |       581 |
+| Linear     |     745 |     1065 |      450 |       640 |
+| EaseIn     |     750 |     1065 |      456 |       648 |
+| EaseOut    |     750 |     1072 |      456 |       650 |
+| EaseInOut  |     750 |     1075 |      462 |       654 |
 
 RP2040 (Cortex-M0+, 125 MHz) and RP2350 (Cortex-M33F, 150 MHz). Full results in [rp2040_benchmarks.md](reports/rp2040_benchmarks.md) and [rp2350_benchmarks.md](reports/rp2350_benchmarks.md).
 
-Choose a transition style for how it looks, not what it costs: the spread across all four interpolating curves is about 15 cycles on either core, under 1% and within run-to-run variation. Capacity is what drives cost — the step search is linear in `N`, so raising `N` from 4 to 32 adds roughly 15,000 cycles on the M0+ where the transition style is worth 15.
+Choose a transition style for how it looks, not what it costs: interpolating adds about 150 cycles over `Step` on the M0+ and about 60 on the M33F, and the four interpolating curves are within about 20 cycles of each other. Choose capacity for the sequence, not for speed: the step search is linear in `N` but costs about 11 cycles per step on the M0+ and 7 on the M33F, so `N=32` costs about 1.5× `N=4`.
 
 ## License
 
