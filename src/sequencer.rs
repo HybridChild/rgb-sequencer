@@ -4,6 +4,7 @@ use crate::color::Rgb;
 use crate::command::SequencerAction;
 use crate::sequence::RgbSequence;
 use crate::time::{TimeDuration, TimeInstant, TimeSource};
+use crate::types::ServiceTiming;
 use crate::{BLACK, FULL};
 
 /// Trait for abstracting RGB LED hardware.
@@ -28,18 +29,6 @@ pub enum SequencerState {
     /// Sequence paused.
     Paused,
     /// Sequence complete.
-    Complete,
-}
-
-/// Timing information returned by service operations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub enum ServiceTiming<D> {
-    /// Continuous animation - service again at your target frame rate (e.g., 16-33ms for 30-60 FPS).
-    Continuous,
-    /// Static hold - can delay this duration before next service call.
-    Delay(D),
-    /// Sequence complete - no further servicing needed.
     Complete,
 }
 
@@ -91,7 +80,7 @@ pub struct RgbSequencer<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N
     led: L,
     time_source: &'t T,
     state: SequencerState,
-    sequence: Option<RgbSequence<I::Duration, N>>,
+    sequence: Option<RgbSequence<N>>,
     start_time: Option<I>,
     pause_start_time: Option<I>,
     current_color: Rgb,
@@ -138,10 +127,7 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
     }
 
     /// Dispatches action to appropriate method.
-    pub fn handle_action(
-        &mut self,
-        action: SequencerAction<I::Duration, N>,
-    ) -> Result<(), SequencerError> {
+    pub fn handle_action(&mut self, action: SequencerAction<N>) -> Result<(), SequencerError> {
         match action {
             SequencerAction::Load(sequence) => {
                 self.load(sequence);
@@ -164,7 +150,7 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
     }
 
     /// Loads a sequence.
-    pub fn load(&mut self, sequence: RgbSequence<I::Duration, N>) {
+    pub fn load(&mut self, sequence: RgbSequence<N>) {
         self.sequence = Some(sequence);
         self.start_time = None;
         self.pause_start_time = None;
@@ -194,10 +180,7 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
     /// Loads and immediately starts a sequence.
     ///
     /// Convenience method that combines `load()` and `start()`.
-    pub fn load_and_start(
-        &mut self,
-        sequence: RgbSequence<I::Duration, N>,
-    ) -> Result<(), SequencerError> {
+    pub fn load_and_start(&mut self, sequence: RgbSequence<N>) -> Result<(), SequencerError> {
         self.load(sequence);
         self.start()
     }
@@ -228,7 +211,7 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
     ///
     /// Must be called from `Running` state. Returns timing hint for next service call.
     #[inline]
-    pub fn service(&mut self) -> Result<ServiceTiming<I::Duration>, SequencerError> {
+    pub fn service(&mut self) -> Result<ServiceTiming, SequencerError> {
         if self.state != SequencerState::Running {
             return Err(SequencerError::InvalidState {
                 expected: "Running",
@@ -239,10 +222,10 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
         let sequence = self.sequence.as_ref().unwrap();
         let start_time = self.start_time.unwrap();
         let current_time = self.time_source.now();
-        let elapsed = current_time.duration_since(start_time);
+        let elapsed_ms = current_time.duration_since(start_time).as_millis();
 
         // Evaluate color and timing
-        let (new_color, next_service) = sequence.evaluate(elapsed);
+        let (new_color, timing) = sequence.evaluate(elapsed_ms);
 
         // Apply brightness to the evaluated color. Full brightness is the common case,
         // so skip the scaling entirely rather than multiplying by unity.
@@ -261,22 +244,18 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
             self.current_color = dimmed_color;
         }
 
-        // Convert timing hint to ServiceTiming
-        match next_service {
-            None => {
-                self.state = SequencerState::Complete;
-                Ok(ServiceTiming::Complete)
-            }
-            Some(duration) if duration == I::Duration::ZERO => Ok(ServiceTiming::Continuous),
-            Some(duration) => Ok(ServiceTiming::Delay(duration)),
+        if timing == ServiceTiming::Complete {
+            self.state = SequencerState::Complete;
         }
+
+        Ok(timing)
     }
 
     /// Peeks at next timing hint without updating LED or advancing state.
     ///
     /// Returns `SequencerError::InvalidState` if not in `Running` state.
     #[inline]
-    pub fn peek_next_timing(&self) -> Result<ServiceTiming<I::Duration>, SequencerError> {
+    pub fn peek_next_timing(&self) -> Result<ServiceTiming, SequencerError> {
         if self.state != SequencerState::Running {
             return Err(SequencerError::InvalidState {
                 expected: "Running",
@@ -287,17 +266,11 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
         let sequence = self.sequence.as_ref().unwrap();
         let start_time = self.start_time.unwrap();
         let current_time = self.time_source.now();
-        let elapsed = current_time.duration_since(start_time);
+        let elapsed_ms = current_time.duration_since(start_time).as_millis();
 
         // Evaluate timing without updating state
-        let (_color, next_service) = sequence.evaluate(elapsed);
-
-        // Convert timing hint to ServiceTiming
-        match next_service {
-            None => Ok(ServiceTiming::Complete),
-            Some(duration) if duration == I::Duration::ZERO => Ok(ServiceTiming::Continuous),
-            Some(duration) => Ok(ServiceTiming::Delay(duration)),
-        }
+        let (_color, timing) = sequence.evaluate(elapsed_ms);
+        Ok(timing)
     }
 
     /// Stops sequence and turns LED off.
@@ -401,7 +374,7 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
 
     /// Returns current sequence reference.
     #[inline]
-    pub fn current_sequence(&self) -> Option<&RgbSequence<I::Duration, N>> {
+    pub fn current_sequence(&self) -> Option<&RgbSequence<N>> {
         self.sequence.as_ref()
     }
 
@@ -459,9 +432,9 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
                     self.time_source.now()
                 };
 
-                let elapsed = reference_time.duration_since(start_time);
+                let elapsed_ms = reference_time.duration_since(start_time).as_millis();
 
-                let step_position = sequence.find_step_position(elapsed)?;
+                let step_position = sequence.find_step_position(elapsed_ms)?;
                 Some(Position {
                     step_index: step_position.step_index,
                     loop_number: step_position.current_loop,
@@ -479,7 +452,7 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
 
     /// Consumes the sequencer and returns the LED and current sequence.
     #[inline]
-    pub fn into_parts(self) -> (L, Option<RgbSequence<I::Duration, N>>) {
+    pub fn into_parts(self) -> (L, Option<RgbSequence<N>>) {
         (self.led, self.sequence)
     }
 }

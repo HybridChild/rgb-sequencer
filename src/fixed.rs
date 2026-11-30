@@ -3,7 +3,8 @@
 //! Progress and easing use Q0.15: an unsigned 15-bit fraction in a `u16`, where
 //! [`ONE`] represents 1.0. Q0.15 rather than Q0.16 so that squaring stays inside a
 //! `u32` (`32768^2` is 2^30; `65536^2` is not). Every intermediate here is 32-bit,
-//! so no 64-bit helper from `compiler_builtins` is ever linked in.
+//! and [`div_rem`] splits its 64-bit dividend into words before any arithmetic, so no
+//! 64-bit helper from `compiler_builtins` is ever linked in.
 
 /// 1.0 in Q0.15 format.
 pub(crate) const ONE: u16 = 32768;
@@ -33,19 +34,65 @@ pub(crate) const fn mul_q15(a: u16, b: u16) -> u16 {
 /// divide always suffices however long the step is. The shift preserves the ratio and
 /// only engages beyond ~131 seconds, where 17 bits still resolve finer than Q0.15.
 #[inline]
-pub(crate) const fn progress_q15(time_ms: u64, duration_ms: u64) -> u16 {
+pub(crate) const fn progress_q15(time_ms: u32, duration_ms: u32) -> u16 {
     if duration_ms == 0 || time_ms >= duration_ms {
         return ONE;
     }
 
-    let significant_bits = u64::BITS - duration_ms.leading_zeros();
+    let significant_bits = u32::BITS - duration_ms.leading_zeros();
     let shift = significant_bits.saturating_sub(OPERAND_BITS);
 
-    let numerator = (time_ms >> shift) as u32;
-    let denominator = (duration_ms >> shift) as u32;
+    let numerator = time_ms >> shift;
+    let denominator = duration_ms >> shift;
 
     // The shared shift keeps `numerator <= denominator`, so this cannot exceed ONE.
     ((numerator << SHIFT) / denominator) as u16
+}
+
+/// Divides a 64-bit value by a 32-bit one, returning `(quotient, remainder)`.
+///
+/// The quotient saturates at `u32::MAX`. `d` must be in `1..=2^31`.
+///
+/// This is long division in base 2. One 32-bit `/` and `%` reduce the high word, then the
+/// low word's bits are brought down one at a time, most significant first, each doubling
+/// what is left over and subtracting `d` when it fits. The remainder stays below `d`, so
+/// doubling it and adding a bit stays below 2^32 as long as `d <= 2^31`. The result is
+/// exact, costs the same for any `n`, and links no 64-bit divide.
+///
+/// Bit by bit rather than several bits per `%`, because each `%` is a library call on a
+/// Cortex-M0, which has no divide instruction.
+#[inline]
+pub(crate) const fn div_rem(n: u64, d: u32) -> (u32, u32) {
+    let high = (n >> 32) as u32;
+    let low = n as u32;
+
+    // A non-zero high quotient means the full quotient is at least 2^32.
+    let saturated = high / d != 0;
+    let mut remainder = high % d;
+    let mut quotient = 0u32;
+
+    let mut bit = 32;
+    while bit > 0 {
+        bit -= 1;
+        remainder = (remainder << 1) | ((low >> bit) & 1);
+        quotient <<= 1;
+        if remainder >= d {
+            remainder -= d;
+            quotient |= 1;
+        }
+    }
+
+    if saturated {
+        (u32::MAX, remainder)
+    } else {
+        (quotient, remainder)
+    }
+}
+
+/// Returns `n % d` for a 64-bit `n`, with the same constraints as [`div_rem`].
+#[inline]
+pub(crate) const fn remainder(n: u64, d: u32) -> u32 {
+    div_rem(n, d).1
 }
 
 /// Linearly interpolates one color channel by a Q0.15 factor.

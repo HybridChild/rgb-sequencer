@@ -1,16 +1,15 @@
 //! Command-based control for sequencers.
 
 use crate::sequence::RgbSequence;
-use crate::time::TimeDuration;
 
 /// Actions for controlling sequencers.
 ///
 /// Each variant corresponds to a method on `RgbSequencer`. Use with `SequencerCommand`
 /// for routing in multi-LED systems.
 #[derive(Debug, Clone)]
-pub enum SequencerAction<D: TimeDuration, const N: usize> {
+pub enum SequencerAction<const N: usize> {
     /// Load sequence (transitions to `Loaded` state).
-    Load(RgbSequence<D, N>),
+    Load(RgbSequence<N>),
     /// Start loaded sequence (requires `Loaded` state).
     Start,
     /// Stop and turn off LED (keeps sequence loaded).
@@ -29,16 +28,16 @@ pub enum SequencerAction<D: TimeDuration, const N: usize> {
 
 /// Command targeting a specific LED.
 #[derive(Debug, Clone)]
-pub struct SequencerCommand<Id, D: TimeDuration, const N: usize> {
+pub struct SequencerCommand<Id, const N: usize> {
     /// LED identifier.
     pub led_id: Id,
     /// Action to execute.
-    pub action: SequencerAction<D, N>,
+    pub action: SequencerAction<N>,
 }
 
-impl<Id, D: TimeDuration, const N: usize> SequencerCommand<Id, D, N> {
+impl<Id, const N: usize> SequencerCommand<Id, N> {
     /// Creates command.
-    pub fn new(led_id: Id, action: SequencerAction<D, N>) -> Self {
+    pub fn new(led_id: Id, action: SequencerAction<N>) -> Self {
         Self { led_id, action }
     }
 }

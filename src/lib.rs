@@ -37,10 +37,9 @@ pub use command::{SequencerAction, SequencerCommand};
 pub use sequence::{RgbSequence, SequenceBuilder, StepPosition};
 pub use sequencer::{
     DEFAULT_COLOR_EPSILON, Position, RgbLed, RgbSequencer, SequencerError, SequencerState,
-    ServiceTiming,
 };
 pub use time::{TimeDuration, TimeInstant, TimeSource};
-pub use types::{LoopCount, SequenceError, SequenceStep, TransitionStyle};
+pub use types::{LoopCount, SequenceError, SequenceStep, ServiceTiming, TransitionStyle};
 
 /// Full-scale channel value.
 pub const FULL: u16 = u16::MAX;
@@ -81,28 +80,28 @@ pub type RgbSequencer8<'t, I, L, T> = RgbSequencer<'t, I, L, T, 8>;
 pub type RgbSequencer16<'t, I, L, T> = RgbSequencer<'t, I, L, T, 16>;
 
 /// RGB sequence with capacity for 4 steps.
-pub type RgbSequence4<D> = RgbSequence<D, 4>;
+pub type RgbSequence4 = RgbSequence<4>;
 
 /// RGB sequence with capacity for 8 steps.
-pub type RgbSequence8<D> = RgbSequence<D, 8>;
+pub type RgbSequence8 = RgbSequence<8>;
 
 /// RGB sequence with capacity for 16 steps.
-pub type RgbSequence16<D> = RgbSequence<D, 16>;
+pub type RgbSequence16 = RgbSequence<16>;
 
 /// Sequencer action with capacity for 4 steps.
-pub type SequencerAction4<D> = SequencerAction<D, 4>;
+pub type SequencerAction4 = SequencerAction<4>;
 
 /// Sequencer action with capacity for 8 steps.
-pub type SequencerAction8<D> = SequencerAction<D, 8>;
+pub type SequencerAction8 = SequencerAction<8>;
 
 /// Sequencer action with capacity for 16 steps.
-pub type SequencerAction16<D> = SequencerAction<D, 16>;
+pub type SequencerAction16 = SequencerAction<16>;
 
 /// Sequencer command with capacity for 4 steps.
-pub type SequencerCommand4<Id, D> = SequencerCommand<Id, D, 4>;
+pub type SequencerCommand4<Id> = SequencerCommand<Id, 4>;
 
 /// Sequencer command with capacity for 8 steps.
-pub type SequencerCommand8<Id, D> = SequencerCommand<Id, D, 8>;
+pub type SequencerCommand8<Id> = SequencerCommand<Id, 8>;
 
 /// Sequencer command with capacity for 16 steps.
-pub type SequencerCommand16<Id, D> = SequencerCommand<Id, D, 16>;
+pub type SequencerCommand16<Id> = SequencerCommand<Id, 16>;

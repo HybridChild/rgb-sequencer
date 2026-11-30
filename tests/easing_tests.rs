@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{TestDuration, TestInstant};
+use common::TestInstant;
 use rgb_sequencer::sequence::RgbSequence;
 use rgb_sequencer::types::TransitionStyle;
 use rgb_sequencer::{BLACK, FULL, WHITE};
@@ -25,18 +25,18 @@ const ALL_STYLES: [TransitionStyle; 5] = [
 
 /// Builds a BLACK -> WHITE step whose duration matches the Q0.15 scale, so elapsed
 /// milliseconds and progress units are the same number.
-fn curve(style: TransitionStyle) -> RgbSequence<TestDuration, 4> {
-    RgbSequence::<TestDuration, 4>::builder()
+fn curve(style: TransitionStyle) -> RgbSequence<4> {
+    RgbSequence::<4>::builder()
         .start_color(BLACK)
-        .step(WHITE, TestDuration(ONE as u64), style)
+        .step(WHITE, ONE, style)
         .unwrap()
         .build()
         .unwrap()
 }
 
 /// Reads eased progress back out of the interpolated color, in Q0.15 units.
-fn eased_at(sequence: &RgbSequence<TestDuration, 4>, t: u32) -> u32 {
-    let color = sequence.evaluate(TestDuration(t as u64)).0;
+fn eased_at(sequence: &RgbSequence<4>, t: u32) -> u32 {
+    let color = sequence.evaluate(t as u64).0;
     // Invert lerp(0, 65535, eased): channel = (65535 * eased) >> 15.
     (color.r as u32 * ONE + 32767) / 65535
 }
@@ -78,7 +78,7 @@ fn every_curve_matches_the_f32_reference_across_its_whole_domain() {
 #[test]
 fn every_curve_starts_at_the_source_color() {
     for style in ALL_STYLES.into_iter().skip(1) {
-        assert_eq!(curve(style).evaluate(TestDuration(0)).0, BLACK, "{style:?}");
+        assert_eq!(curve(style).evaluate(0).0, BLACK, "{style:?}");
     }
 }
 
@@ -88,7 +88,7 @@ fn every_curve_reaches_the_target_color() {
     // the interpolation must not overshoot past it.
     for style in ALL_STYLES.into_iter().skip(1) {
         let sequence = curve(style);
-        let color = sequence.evaluate(TestDuration(ONE as u64 - 1)).0;
+        let color = sequence.evaluate(ONE as u64 - 1).0;
         assert!(
             color.r >= 65535 - 8,
             "{style:?} stopped short at {}",
@@ -103,7 +103,7 @@ fn every_curve_is_monotonic_and_stays_in_range() {
         let sequence = curve(style);
         let mut previous = 0u16;
         for t in 0..ONE {
-            let value = sequence.evaluate(TestDuration(t as u64)).0.r;
+            let value = sequence.evaluate(t as u64).0.r;
             assert!(value >= previous, "{style:?} went backwards at t={t}");
             previous = value;
         }
@@ -125,15 +125,15 @@ fn easing_curves_pass_through_the_midpoint_as_expected() {
 fn step_transition_holds_its_target_for_the_whole_duration() {
     // No start_color here: the builder rejects pairing it with Step, since there is
     // nothing to interpolate from.
-    let sequence = RgbSequence::<TestDuration, 4>::builder()
-        .step(WHITE, TestDuration(ONE as u64), TransitionStyle::Step)
+    let sequence = RgbSequence::<4>::builder()
+        .step(WHITE, ONE, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
 
     for t in [0, 1, HALF, ONE - 1] {
         assert_eq!(
-            sequence.evaluate(TestDuration(t as u64)).0,
+            sequence.evaluate(t as u64).0,
             WHITE,
             "Step should not interpolate, but moved at t={t}"
         );
@@ -145,10 +145,10 @@ fn step_transition_holds_its_target_for_the_whole_duration() {
 // both the unshifted range and durations wide enough to need it.
 
 /// Builds a linear BLACK -> WHITE step of an arbitrary duration.
-fn ramp(duration_ms: u64) -> RgbSequence<TestDuration, 4> {
-    RgbSequence::<TestDuration, 4>::builder()
+fn ramp(duration_ms: u32) -> RgbSequence<4> {
+    RgbSequence::<4>::builder()
         .start_color(BLACK)
-        .step(WHITE, TestDuration(duration_ms), TransitionStyle::Linear)
+        .step(WHITE, duration_ms, TransitionStyle::Linear)
         .unwrap()
         .build()
         .unwrap()
@@ -156,15 +156,15 @@ fn ramp(duration_ms: u64) -> RgbSequence<TestDuration, 4> {
 
 #[test]
 fn progress_matches_the_elapsed_fraction() {
-    for duration in [1u64, 2, 7, 100, 1000, 16_384, 131_071] {
+    for duration in [1u32, 2, 7, 100, 1000, 16_384, 131_071] {
         let sequence = ramp(duration);
-        for n in 0..=32u64 {
+        for n in 0..=32u32 {
             let elapsed = duration / 32 * n;
             if elapsed >= duration {
                 continue;
             }
             let expected = (elapsed as f64 / duration as f64 * 65535.0) as i64;
-            let actual = sequence.evaluate(TestDuration(elapsed)).0.r as i64;
+            let actual = sequence.evaluate(elapsed as u64).0.r as i64;
             assert!(
                 (expected - actual).abs() <= 4,
                 "duration {duration}, elapsed {elapsed}: got {actual}, expected ~{expected}"
@@ -183,13 +183,13 @@ fn a_slow_fade_advances_in_even_steps() {
     // Elapsed truncates to progress and progress truncates to a channel value, and each
     // rounding can land a single step a count either side of the ideal. Three counts of
     // slack absorbs that; a stall or a doubled step is far larger.
-    for duration in [2_000u64, 5_000, 10_000, 30_000] {
+    for duration in [2_000u32, 5_000, 10_000, 30_000] {
         let sequence = ramp(duration);
         let ideal = 65535.0 / duration as f64;
 
         let mut previous = 0u16;
         for t in 1..duration {
-            let value = sequence.evaluate(TestDuration(t)).0.r;
+            let value = sequence.evaluate(t as u64).0.r;
             let step = value as f64 - previous as f64;
             assert!(
                 step >= 1.0 && (step - ideal).abs() < 3.0,
@@ -203,23 +203,27 @@ fn a_slow_fade_advances_in_even_steps() {
 #[test]
 fn progress_holds_up_for_durations_that_need_reduction() {
     // Durations above 131_071 ms force the shared-shift path. The boundary values
-    // and the top of u64 are where an off-by-one in that reduction would show up.
-    for duration in [131_071u64, 131_072, 131_073, 1 << 30, 1 << 40, u64::MAX] {
+    // and the longest loop a sequence may have are where an off-by-one in that
+    // reduction would show up.
+    for duration in [
+        131_071u32,
+        131_072,
+        131_073,
+        1 << 30,
+        (1 << 31) - 1,
+        1 << 31,
+    ] {
         let sequence = ramp(duration);
 
-        assert_eq!(
-            sequence.evaluate(TestDuration(0)).0,
-            BLACK,
-            "start of {duration}"
-        );
+        assert_eq!(sequence.evaluate(0).0, BLACK, "start of {duration}");
 
-        let mid = sequence.evaluate(TestDuration(duration / 2)).0.r as i64;
+        let mid = sequence.evaluate(duration as u64 / 2).0.r as i64;
         assert!(
             (mid - 32767).abs() <= 8,
             "midpoint of {duration} was {mid}, expected ~32767"
         );
 
-        let quarter = sequence.evaluate(TestDuration(duration / 4)).0.r as i64;
+        let quarter = sequence.evaluate(duration as u64 / 4).0.r as i64;
         assert!(
             (quarter - 16383).abs() <= 8,
             "quarter of {duration} was {quarter}, expected ~16383"
@@ -236,8 +240,8 @@ fn progress_never_overshoots_its_target() {
     //
     // Only durations past 131_071 ms take the shift path; below that the operands are
     // used as-is.
-    for duration in [131_071u64, 131_073, 1 << 30, 1 << 40, u64::MAX] {
-        let color = ramp(duration).evaluate(TestDuration(duration - 1)).0;
+    for duration in [131_071u32, 131_073, 1 << 30, (1 << 31) - 1, 1 << 31] {
+        let color = ramp(duration).evaluate(duration as u64 - 1).0;
         assert!(
             color.r >= 65535 - 8,
             "duration {duration} wrapped instead of clamping: {color:?}"
@@ -246,8 +250,8 @@ fn progress_never_overshoots_its_target() {
 
     // Very short steps cannot reach "just before the end" - one millisecond before a
     // one-millisecond step is its start - so they are only checked for sane bounds.
-    for duration in [1u64, 2, 3] {
-        let color = ramp(duration).evaluate(TestDuration(duration - 1)).0;
+    for duration in [1u32, 2, 3] {
+        let color = ramp(duration).evaluate(duration as u64 - 1).0;
         assert!(color.g == color.r && color.b == color.r, "{duration}");
     }
 }
@@ -255,13 +259,13 @@ fn progress_never_overshoots_its_target() {
 #[test]
 fn zero_duration_step_reports_complete_rather_than_dividing() {
     // A zero-duration step must short-circuit before the progress division.
-    let sequence = RgbSequence::<TestDuration, 4>::builder()
-        .step(WHITE, TestDuration(0), TransitionStyle::Step)
+    let sequence = RgbSequence::<4>::builder()
+        .step(WHITE, 0, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
 
-    assert_eq!(sequence.evaluate(TestDuration(0)).0, WHITE);
+    assert_eq!(sequence.evaluate(0).0, WHITE);
 }
 
 /// Loads a single Step to WHITE, so the color reaching the LED is the brightness
@@ -276,8 +280,8 @@ fn white_at_brightness(
     brightness: u16,
 ) -> rgb_sequencer::Rgb {
     sequencer.load(
-        RgbSequence::<TestDuration, 4>::builder()
-            .step(WHITE, TestDuration(1000), TransitionStyle::Step)
+        RgbSequence::<4>::builder()
+            .step(WHITE, 1000, TransitionStyle::Step)
             .unwrap()
             .build()
             .unwrap(),

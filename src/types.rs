@@ -1,7 +1,7 @@
 //! Core types for sequence construction.
 
 use crate::color::Rgb;
-use crate::time::TimeDuration;
+use core::num::NonZeroU32;
 
 /// How to transition to a step's target color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,27 +41,45 @@ impl Default for LoopCount {
 
 /// A single step in an RGB sequence.
 #[derive(Debug, Clone, Copy)]
-pub struct SequenceStep<D: TimeDuration> {
+pub struct SequenceStep {
     /// Target color.
     pub color: Rgb,
 
-    /// Step duration (how long to hold for Step, or interpolate over for Linear/easing).
-    pub duration: D,
+    /// Step duration in milliseconds (how long to hold for Step, or interpolate over for Linear/easing).
+    pub duration_ms: u32,
 
     /// Transition style (how to animate to this color).
     pub transition: TransitionStyle,
 }
 
-impl<D: TimeDuration> SequenceStep<D> {
+impl SequenceStep {
     /// Creates a new sequence step.
     #[inline]
-    pub fn new(color: Rgb, duration: D, transition: TransitionStyle) -> Self {
+    pub fn new(color: Rgb, duration_ms: u32, transition: TransitionStyle) -> Self {
         Self {
             color,
-            duration,
+            duration_ms,
             transition,
         }
     }
+}
+
+/// When a sequence next needs servicing.
+///
+/// Variants are declared in order of urgency, so the derived `Ord` gives
+/// `Continuous < Delay(1) < Delay(2) < ... < Complete`, and the hint for several LEDs
+/// is the `min` of theirs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum ServiceTiming {
+    /// Continuous animation - service again at your target frame rate (e.g., 16-33ms for 30-60 FPS).
+    Continuous,
+    /// Static hold - the color stays unchanged for this many milliseconds.
+    ///
+    /// Non-zero because a zero delay is a request to service now, which is `Continuous`.
+    Delay(NonZeroU32),
+    /// Sequence complete - no further servicing needed.
+    Complete,
 }
 
 /// Sequence validation errors.
@@ -81,6 +99,9 @@ pub enum SequenceError {
 
     /// Landing color set with infinite loop count.
     LandingColorWithInfiniteLoop,
+
+    /// Step durations add up to more than 2^31 ms (about 24.8 days).
+    LoopTooLong,
 }
 
 impl core::fmt::Display for SequenceError {
@@ -109,6 +130,12 @@ impl core::fmt::Display for SequenceError {
                 write!(
                     f,
                     "landing_color only applies to finite sequences (infinite loops never complete)"
+                )
+            }
+            SequenceError::LoopTooLong => {
+                write!(
+                    f,
+                    "sequence loop must last at most 2^31 ms (step durations add up to more)"
                 )
             }
         }

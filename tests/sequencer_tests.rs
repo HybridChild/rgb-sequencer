@@ -7,7 +7,7 @@ use rgb_sequencer::sequence::RgbSequence;
 use rgb_sequencer::types::{LoopCount, TransitionStyle};
 use rgb_sequencer::{
     DEFAULT_COLOR_EPSILON, Rgb, RgbSequencer, SequencerAction, SequencerError, SequencerState,
-    ServiceTiming, TimeDuration,
+    ServiceTiming,
 };
 
 #[test]
@@ -27,8 +27,8 @@ fn pause_requires_running_state() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -46,8 +46,8 @@ fn resume_requires_paused_state() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -70,8 +70,8 @@ fn service_requires_running_state() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -89,8 +89,8 @@ fn loading_and_starting_sequence_updates_led_color() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -112,12 +112,12 @@ fn service_correctly_progresses_through_multiple_steps() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(100), TransitionStyle::Step)
+        .step(GREEN, 100, TransitionStyle::Step)
         .unwrap()
-        .step(BLUE, TestDuration(100), TransitionStyle::Step)
+        .step(BLUE, 100, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
@@ -152,19 +152,19 @@ fn function_based_sequence_computes_colors_correctly() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    fn brightness_pulse(base: Rgb, elapsed: TestDuration) -> Rgb {
-        if elapsed.as_millis() < 500 {
+    fn brightness_pulse(base: Rgb, elapsed: u64) -> Rgb {
+        if elapsed < 500 {
             Rgb::new(base.r / 2, base.g / 2, base.b / 2)
         } else {
             base
         }
     }
 
-    fn continuous(_elapsed: TestDuration) -> Option<TestDuration> {
-        Some(TestDuration::ZERO)
+    fn continuous(_elapsed: u64) -> ServiceTiming {
+        ServiceTiming::Continuous
     }
 
-    let sequence = RgbSequence::<TestDuration, 8>::from_function(RED, brightness_pulse, continuous);
+    let sequence = RgbSequence::<8>::from_function(RED, brightness_pulse, continuous);
 
     sequencer.load(sequence);
     sequencer.start().unwrap();
@@ -189,10 +189,10 @@ fn pause_resume_maintains_position() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(1000), TransitionStyle::Step)
+        .step(GREEN, 1000, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
@@ -230,8 +230,8 @@ fn stop_turns_off_led_and_returns_to_loaded() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -252,8 +252,8 @@ fn clear_removes_sequence_and_returns_to_idle() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -274,10 +274,10 @@ fn service_returns_continuous_timing_for_linear_transition() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(1000), TransitionStyle::Linear)
+        .step(GREEN, 1000, TransitionStyle::Linear)
         .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
@@ -300,8 +300,8 @@ fn finite_sequence_completes_and_transitions_to_complete_state() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Finite(1))
         .landing_color(BLUE)
@@ -328,8 +328,8 @@ fn peek_next_timing_returns_timing_without_state_changes() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -340,7 +340,7 @@ fn peek_next_timing_returns_timing_without_state_changes() {
     // Peek returns timing but doesn't change LED color
     let initial_color = sequencer.current_color();
     let peek_timing = sequencer.peek_next_timing().unwrap();
-    assert_eq!(peek_timing, ServiceTiming::Delay(TestDuration(1000)));
+    assert_eq!(peek_timing, delay(1000));
     assert!(colors_equal(sequencer.current_color(), initial_color));
 
     // Advance to completion and verify peek doesn't change state
@@ -376,10 +376,10 @@ fn restart_from_running_state() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(1000), TransitionStyle::Step)
+        .step(GREEN, 1000, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
@@ -407,10 +407,10 @@ fn restart_from_paused_state() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(1000), TransitionStyle::Step)
+        .step(GREEN, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -434,8 +434,8 @@ fn restart_from_complete_state() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Finite(1))
         .landing_color(BLUE)
@@ -466,8 +466,8 @@ fn restart_from_invalid_state_fails() {
     assert!(matches!(result, Err(SequencerError::InvalidState { .. })));
 
     // Try restart from Loaded
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -484,8 +484,8 @@ fn query_methods_return_correct_state_and_timing_info() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -511,8 +511,8 @@ fn stop_from_paused_state() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -534,8 +534,8 @@ fn stop_from_complete_state() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
@@ -559,8 +559,8 @@ fn led_only_updates_when_color_changes() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -598,8 +598,8 @@ fn multiple_service_calls_without_time_advancement_are_safe() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -621,14 +621,14 @@ fn loading_new_sequence_replaces_existing_and_resets_state() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence1 = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence1 = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
 
-    let sequence2 = RgbSequence::<TestDuration, 8>::builder()
-        .step(GREEN, TestDuration(200), TransitionStyle::Step)
+    let sequence2 = RgbSequence::<8>::builder()
+        .step(GREEN, 200, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -655,10 +655,10 @@ fn load_and_start_convenience_method_works() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(1000), TransitionStyle::Step)
+        .step(GREEN, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -681,12 +681,12 @@ fn sequence_with_mixed_zero_and_nonzero_durations_works_correctly() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(0), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 0, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(100), TransitionStyle::Step)
+        .step(GREEN, 100, TransitionStyle::Step)
         .unwrap()
-        .step(BLUE, TestDuration(0), TransitionStyle::Step)
+        .step(BLUE, 0, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Finite(2))
         .build()
@@ -724,10 +724,10 @@ fn current_position_returns_none_when_not_running() {
     // Idle state - no position
     assert_eq!(sequencer.current_position(), None);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(1000), TransitionStyle::Step)
+        .step(GREEN, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -757,10 +757,10 @@ fn current_position_tracks_step_changes() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(100), TransitionStyle::Step)
+        .step(GREEN, 100, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
@@ -787,10 +787,10 @@ fn current_position_tracks_loop_changes() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(100), TransitionStyle::Step)
+        .step(GREEN, 100, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Finite(3))
         .build()
@@ -817,12 +817,12 @@ fn current_position_returns_frozen_position_when_paused() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(100), TransitionStyle::Step)
+        .step(GREEN, 100, TransitionStyle::Step)
         .unwrap()
-        .step(BLUE, TestDuration(100), TransitionStyle::Step)
+        .step(BLUE, 100, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Finite(2))
         .build()
@@ -862,15 +862,15 @@ fn current_position_returns_none_for_function_based_sequences() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    fn color_fn(base: Rgb, _elapsed: TestDuration) -> Rgb {
+    fn color_fn(base: Rgb, _elapsed: u64) -> Rgb {
         base
     }
 
-    fn timing_fn(_elapsed: TestDuration) -> Option<TestDuration> {
-        Some(TestDuration::ZERO)
+    fn timing_fn(_elapsed: u64) -> ServiceTiming {
+        ServiceTiming::Continuous
     }
 
-    let sequence = RgbSequence::<TestDuration, 8>::from_function(RED, color_fn, timing_fn);
+    let sequence = RgbSequence::<8>::from_function(RED, color_fn, timing_fn);
 
     sequencer.load(sequence);
     sequencer.start().unwrap();
@@ -885,8 +885,8 @@ fn into_led_preserves_current_color() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -909,10 +909,10 @@ fn into_parts_extracts_led_and_sequence() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(1000), TransitionStyle::Step)
+        .step(GREEN, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -985,8 +985,8 @@ fn set_brightness_applies_to_led_output() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -1043,8 +1043,8 @@ fn brightness_can_be_changed_during_playback() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -1076,8 +1076,8 @@ fn zero_brightness_turns_led_off() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -1099,8 +1099,8 @@ fn brightness_applies_to_all_color_channels() {
     // White color
     let white = rgb_f(1.0, 1.0, 1.0);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(white, TestDuration(1000), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(white, 1000, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap();
@@ -1125,10 +1125,10 @@ fn brightness_works_with_linear_transitions() {
     let timer = MockTimeSource::new();
     let mut sequencer = RgbSequencer::<TestInstant, MockLed, MockTimeSource, 8>::new(led, &timer);
 
-    let sequence = RgbSequence::<TestDuration, 8>::builder()
-        .step(RED, TestDuration(100), TransitionStyle::Step)
+    let sequence = RgbSequence::<8>::builder()
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
-        .step(GREEN, TestDuration(1000), TransitionStyle::Linear)
+        .step(GREEN, 1000, TransitionStyle::Linear)
         .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
