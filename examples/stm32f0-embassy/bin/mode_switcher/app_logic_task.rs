@@ -1,12 +1,11 @@
 use defmt::info;
-use embassy_time::Duration;
 use rgb_sequencer::{
     BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence8, SequencerAction8, SequencerCommand8,
-    TimeDuration, TransitionStyle, WHITE,
+    ServiceTiming, TransitionStyle, WHITE,
 };
 
 use crate::blink_task::BLINK_COUNT_SIGNAL;
-use crate::types::{BUTTON_SIGNAL, EmbassyDuration, Mode, RGB_COMMAND_CHANNEL};
+use crate::types::{BUTTON_SIGNAL, Mode, RGB_COMMAND_CHANNEL};
 
 /// Sine-based breathing effect function
 ///
@@ -16,16 +15,15 @@ use crate::types::{BUTTON_SIGNAL, EmbassyDuration, Mode, RGB_COMMAND_CHANNEL};
 ///
 /// # Arguments
 /// * `base_color` - The color to modulate (typically white)
-/// * `elapsed` - Time elapsed since sequence started
+/// * `elapsed_ms` - Milliseconds elapsed since sequence started
 ///
 /// # Returns
 /// The color with modulated brightness based on sine wave position
-fn breathing_sine_wave(base_color: Rgb, elapsed: EmbassyDuration) -> Rgb {
+fn breathing_sine_wave(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     // Breathing cycle period in milliseconds (4 seconds total)
     const PERIOD_MS: u64 = 4000;
 
     // Calculate position within the current breathing cycle (0.0 to 1.0)
-    let elapsed_ms = elapsed.as_millis();
     let time_in_cycle = (elapsed_ms % PERIOD_MS) as f32 / PERIOD_MS as f32;
 
     // Convert to angle in radians (0 to 2π)
@@ -44,11 +42,10 @@ fn breathing_sine_wave(base_color: Rgb, elapsed: EmbassyDuration) -> Rgb {
 
 /// Timing function for continuous animation
 ///
-/// Returns Some(Duration::ZERO) to indicate that the animation should be
-/// serviced continuously (every frame) for smooth transitions. Never returns
-/// None since this is an infinite animation.
-fn continuous_timing(_elapsed: EmbassyDuration) -> Option<EmbassyDuration> {
-    Some(EmbassyDuration(Duration::from_ticks(0)))
+/// Returns `Continuous` so the animation is serviced every frame for smooth
+/// transitions. Never returns `Complete` since this is an infinite animation.
+fn continuous_timing(_elapsed_ms: u64) -> ServiceTiming {
+    ServiceTiming::Continuous
 }
 
 /// Create a breathing white sequence using function-based animation
@@ -56,30 +53,18 @@ fn continuous_timing(_elapsed: EmbassyDuration) -> Option<EmbassyDuration> {
 /// Uses a sine wave to create a smooth breathing effect, demonstrating
 /// the function-based sequence feature. The brightness oscillates between
 /// 10% and 100% over a 4-second cycle.
-fn create_breathing_sequence() -> RgbSequence8<EmbassyDuration> {
+fn create_breathing_sequence() -> RgbSequence8 {
     RgbSequence8::from_function(WHITE, breathing_sine_wave, continuous_timing)
 }
 
 /// Create a rainbow cycle sequence
-fn create_rainbow_sequence() -> RgbSequence8<EmbassyDuration> {
+fn create_rainbow_sequence() -> RgbSequence8 {
     RgbSequence8::builder()
-        .step(
-            RED,
-            EmbassyDuration(Duration::from_millis(4000)),
-            TransitionStyle::Linear,
-        )
+        .step(RED, 4000, TransitionStyle::Linear)
         .unwrap()
-        .step(
-            GREEN,
-            EmbassyDuration(Duration::from_millis(4000)),
-            TransitionStyle::Linear,
-        )
+        .step(GREEN, 4000, TransitionStyle::Linear)
         .unwrap()
-        .step(
-            BLUE,
-            EmbassyDuration(Duration::from_millis(4000)),
-            TransitionStyle::Linear,
-        )
+        .step(BLUE, 4000, TransitionStyle::Linear)
         .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
@@ -87,55 +72,23 @@ fn create_rainbow_sequence() -> RgbSequence8<EmbassyDuration> {
 }
 
 /// Create a police lights sequence
-fn create_police_sequence() -> RgbSequence8<EmbassyDuration> {
+fn create_police_sequence() -> RgbSequence8 {
     RgbSequence8::builder()
-        .step(
-            RED,
-            EmbassyDuration(Duration::from_millis(100)),
-            TransitionStyle::Step,
-        )
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
-        .step(
-            BLACK,
-            EmbassyDuration(Duration::from_millis(100)),
-            TransitionStyle::Step,
-        )
+        .step(BLACK, 100, TransitionStyle::Step)
         .unwrap()
-        .step(
-            RED,
-            EmbassyDuration(Duration::from_millis(100)),
-            TransitionStyle::Step,
-        )
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
-        .step(
-            BLACK,
-            EmbassyDuration(Duration::from_millis(100)),
-            TransitionStyle::Step,
-        )
+        .step(BLACK, 100, TransitionStyle::Step)
         .unwrap()
-        .step(
-            BLUE,
-            EmbassyDuration(Duration::from_millis(100)),
-            TransitionStyle::Step,
-        )
+        .step(BLUE, 100, TransitionStyle::Step)
         .unwrap()
-        .step(
-            BLACK,
-            EmbassyDuration(Duration::from_millis(100)),
-            TransitionStyle::Step,
-        )
+        .step(BLACK, 100, TransitionStyle::Step)
         .unwrap()
-        .step(
-            BLUE,
-            EmbassyDuration(Duration::from_millis(100)),
-            TransitionStyle::Step,
-        )
+        .step(BLUE, 100, TransitionStyle::Step)
         .unwrap()
-        .step(
-            BLACK,
-            EmbassyDuration(Duration::from_millis(100)),
-            TransitionStyle::Step,
-        )
+        .step(BLACK, 100, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
@@ -151,13 +104,11 @@ fn create_police_sequence() -> RgbSequence8<EmbassyDuration> {
 ///
 /// # Arguments
 /// * `base_color` - The base color to modulate (typically orange)
-/// * `elapsed` - Time elapsed since sequence started
+/// * `elapsed_ms` - Milliseconds elapsed since sequence started
 ///
 /// # Returns
 /// The color with modulated brightness and temperature to simulate flame flicker
-fn flame_flicker(base_color: Rgb, elapsed: EmbassyDuration) -> Rgb {
-    let elapsed_ms = elapsed.as_millis();
-
+fn flame_flicker(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     // Use multiple sine waves at different frequencies to create pseudo-random flicker
     // Main flicker: fast, irregular brightness changes (~4 Hz)
     let fast_angle = (elapsed_ms as f32 * 0.004) * 2.0 * core::f32::consts::PI; // ~4 Hz
@@ -209,7 +160,7 @@ fn flame_flicker(base_color: Rgb, elapsed: EmbassyDuration) -> Rgb {
 /// The effect combines multiple sine waves at different frequencies to create
 /// complex, pseudo-random brightness and color temperature variations.
 /// The flame stays within orange/yellow tones and never goes completely dark.
-fn create_flame_sequence() -> RgbSequence8<EmbassyDuration> {
+fn create_flame_sequence() -> RgbSequence8 {
     // Base flame color: warm orange
     let flame_orange = Rgb::from_u8(255, 102, 0);
 
@@ -217,7 +168,7 @@ fn create_flame_sequence() -> RgbSequence8<EmbassyDuration> {
 }
 
 /// Get the sequence for a given mode
-fn get_sequence_for_mode(mode: Mode) -> RgbSequence8<EmbassyDuration> {
+fn get_sequence_for_mode(mode: Mode) -> RgbSequence8 {
     match mode {
         Mode::Rainbow => create_rainbow_sequence(),
         Mode::Police => create_police_sequence(),

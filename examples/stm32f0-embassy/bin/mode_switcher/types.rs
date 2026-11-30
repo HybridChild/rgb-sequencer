@@ -3,9 +3,6 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use rgb_sequencer::SequencerCommand8;
 
-// Re-export the time types from the library
-pub use stm32f0_embassy::time_wrapper::{EmbassyDuration, EmbassyInstant, EmbassyTimeSource};
-
 /// Operating modes for the RGB LED
 #[derive(Debug, Clone, Copy, PartialEq, Eq, defmt::Format)]
 pub enum Mode {
@@ -39,8 +36,5 @@ pub static BUTTON_SIGNAL: Signal<ThreadModeRawMutex, ()> = Signal::new();
 
 /// Channel for sending commands from app_logic_task to rgb_task
 /// Uses the library's SequencerCommand type with 8-step capacity
-pub static RGB_COMMAND_CHANNEL: Channel<
-    ThreadModeRawMutex,
-    SequencerCommand8<LedId, EmbassyDuration>,
-    2,
-> = Channel::new();
+pub static RGB_COMMAND_CHANNEL: Channel<ThreadModeRawMutex, SequencerCommand8<LedId>, 2> =
+    Channel::new();

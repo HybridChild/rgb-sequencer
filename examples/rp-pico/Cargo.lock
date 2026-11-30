@@ -790,7 +790,6 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "embedded-hal 1.0.0",
- "fugit",
  "libm",
  "panic-halt",
  "rgb-sequencer",

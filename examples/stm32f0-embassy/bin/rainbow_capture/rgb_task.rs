@@ -2,13 +2,11 @@ use defmt::info;
 use embassy_futures::select::{Either, select};
 use embassy_stm32::peripherals::{TIM1, TIM3};
 use embassy_stm32::timer::simple_pwm::SimplePwm;
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use heapless::Vec;
 use rgb_sequencer::{Rgb, RgbLed, RgbSequencer, RgbSequencer8, ServiceTiming};
 
-use crate::types::{
-    EmbassyDuration, EmbassyInstant, EmbassyTimeSource, ExtendedCommand, LedId, RGB_COMMAND_CHANNEL,
-};
+use crate::types::{ExtendedCommand, LedId, RGB_COMMAND_CHANNEL};
 
 // ============================================================================
 // PWM-based RGB LED implementation for Embassy
@@ -84,27 +82,25 @@ impl<'d> RgbLed for AnyLed<'d> {
 
 /// Collection of sequencers with different LED types (TIM1 and TIM3).
 ///
-/// All sequencers have the same type: RgbSequencer<..., AnyLed, ...>
+/// All sequencers have the same type: RgbSequencer<AnyLed, N>
 /// This allows them to be stored in a Vec and accessed individually by index,
 /// while maintaining zero-cost abstraction.
 struct SequencerCollection<'t, const CAPACITY: usize> {
-    sequencers: Vec<RgbSequencer8<'t, EmbassyInstant, AnyLed<'t>, EmbassyTimeSource>, CAPACITY>,
-    time_source: &'t EmbassyTimeSource,
+    sequencers: Vec<RgbSequencer8<AnyLed<'t>>, CAPACITY>,
 }
 
 impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
     /// Create a new empty collection
-    fn new(time_source: &'t EmbassyTimeSource) -> Self {
+    fn new() -> Self {
         Self {
             sequencers: Vec::new(),
-            time_source,
         }
     }
 
     /// Add a TIM1-based LED to the collection
     fn push_tim1(&mut self, led: EmbassyPwmRgbLed<'t, TIM1>) -> Result<usize, ()> {
         let any_led = AnyLed::Tim1(led);
-        let sequencer = RgbSequencer::new(any_led, self.time_source);
+        let sequencer = RgbSequencer::new(any_led);
         self.sequencers.push(sequencer).map_err(|_| ())?;
         Ok(self.sequencers.len() - 1)
     }
@@ -112,16 +108,13 @@ impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
     /// Add a TIM3-based LED to the collection
     fn push_tim3(&mut self, led: EmbassyPwmRgbLed<'t, TIM3>) -> Result<usize, ()> {
         let any_led = AnyLed::Tim3(led);
-        let sequencer = RgbSequencer::new(any_led, self.time_source);
+        let sequencer = RgbSequencer::new(any_led);
         self.sequencers.push(sequencer).map_err(|_| ())?;
         Ok(self.sequencers.len() - 1)
     }
 
     /// Get a mutable reference to a sequencer by LED ID
-    fn get_mut(
-        &mut self,
-        led_id: LedId,
-    ) -> Option<&mut RgbSequencer8<'t, EmbassyInstant, AnyLed<'t>, EmbassyTimeSource>> {
+    fn get_mut(&mut self, led_id: LedId) -> Option<&mut RgbSequencer8<AnyLed<'t>>> {
         let index = match led_id {
             LedId::Led1 => 0,
             LedId::Led2 => 1,
@@ -130,7 +123,9 @@ impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
     }
 
     /// Service all running sequencers and return the most urgent timing
-    fn service_all(&mut self) -> ServiceTiming<EmbassyDuration> {
+    ///
+    /// Every sequencer is serviced with the same `now`, so they stay on one timeline.
+    fn service_all(&mut self, now: u64) -> ServiceTiming {
         let mut result = ServiceTiming::Complete;
 
         for sequencer in self.sequencers.iter_mut() {
@@ -138,9 +133,9 @@ impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
                 continue;
             }
 
-            match sequencer.service() {
+            match sequencer.service(now) {
                 Ok(timing) => {
-                    result = Self::most_urgent(result, timing);
+                    result = result.min(timing);
                     if matches!(timing, ServiceTiming::Complete) {
                         info!("Sequence completed");
                     }
@@ -152,31 +147,6 @@ impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
         }
 
         result
-    }
-
-    /// Helper to find the most urgent timing between two ServiceTimings
-    fn most_urgent(
-        a: ServiceTiming<EmbassyDuration>,
-        b: ServiceTiming<EmbassyDuration>,
-    ) -> ServiceTiming<EmbassyDuration> {
-        match (a, b) {
-            // Continuous is always most urgent
-            (ServiceTiming::Continuous, _) | (_, ServiceTiming::Continuous) => {
-                ServiceTiming::Continuous
-            }
-            // Between two delays, choose the shorter one
-            (ServiceTiming::Delay(d1), ServiceTiming::Delay(d2)) => {
-                if d1.0.as_millis() < d2.0.as_millis() {
-                    ServiceTiming::Delay(d1)
-                } else {
-                    ServiceTiming::Delay(d2)
-                }
-            }
-            // If one is Delay and other is Complete, use Delay
-            (ServiceTiming::Delay(d), _) | (_, ServiceTiming::Delay(d)) => ServiceTiming::Delay(d),
-            // Both Complete
-            _ => ServiceTiming::Complete,
-        }
     }
 
     /// Get number of LEDs in collection
@@ -202,11 +172,8 @@ pub async fn rgb_task(
     let led_tim3 = EmbassyPwmRgbLed::new(pwm_tim3, max_duty_tim3, true);
     let led_tim1 = EmbassyPwmRgbLed::new(pwm_tim1, max_duty_tim1, true);
 
-    // Create time source
-    let time_source = EmbassyTimeSource::new();
-
     // Create collection that can hold up to 4 LEDs
-    let mut collection: SequencerCollection<4> = SequencerCollection::new(&time_source);
+    let mut collection: SequencerCollection<4> = SequencerCollection::new();
 
     // Add LEDs to collection in order: LED1 (TIM3), LED2 (TIM1)
     collection.push_tim3(led_tim3).unwrap();
@@ -226,27 +193,29 @@ pub async fn rgb_task(
         .await
         {
             Either::First(command) => {
-                handle_command(command, &mut collection);
+                let now = Instant::now().as_millis();
+                handle_command(command, &mut collection, now);
 
                 // Recalculate next service delay after command
-                next_service_delay = service_and_get_delay(&mut collection);
+                next_service_delay = service_and_get_delay(&mut collection, now);
             }
             Either::Second(_) => {
                 // Time to service the sequencers
-                next_service_delay = service_and_get_delay(&mut collection);
+                let now = Instant::now().as_millis();
+                next_service_delay = service_and_get_delay(&mut collection, now);
             }
         }
     }
 }
 
 /// Handle incoming commands using the library's handle_action method
-fn handle_command(command: ExtendedCommand, collection: &mut SequencerCollection<4>) {
+fn handle_command(command: ExtendedCommand, collection: &mut SequencerCollection<4>, now: u64) {
     match command {
         ExtendedCommand::Sequencer(cmd) => {
             info!("Handling sequencer command for {:?}", cmd.led_id);
             if let Some(sequencer) = collection.get_mut(cmd.led_id) {
                 // Use the library's handle_action method!
-                if let Err(e) = sequencer.handle_action(cmd.action) {
+                if let Err(e) = sequencer.handle_action(cmd.action, now) {
                     info!("Action error on {:?}: {:?}", cmd.led_id, e);
                 }
             } else {
@@ -267,15 +236,15 @@ fn handle_command(command: ExtendedCommand, collection: &mut SequencerCollection
 }
 
 /// Service all sequencers and return the appropriate delay.
-fn service_and_get_delay(collection: &mut SequencerCollection<4>) -> Duration {
-    match collection.service_all() {
+fn service_and_get_delay(collection: &mut SequencerCollection<4>, now: u64) -> Duration {
+    match collection.service_all(now) {
         ServiceTiming::Continuous => {
             // Continuous animation - service at ~60fps
             Duration::from_millis(16)
         }
         ServiceTiming::Delay(delay) => {
             // Step transition - use the delay
-            delay.0
+            Duration::from_millis(delay.get().into())
         }
         ServiceTiming::Complete => {
             // All sequences complete - wait indefinitely

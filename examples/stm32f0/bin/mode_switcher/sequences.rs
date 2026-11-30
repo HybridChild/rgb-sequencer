@@ -1,7 +1,6 @@
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence, TimeDuration, TransitionStyle, WHITE,
+    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence, ServiceTiming, TransitionStyle, WHITE,
 };
-use stm32f0::time_source::HalDuration;
 
 /// Sine-based breathing effect function
 ///
@@ -11,16 +10,15 @@ use stm32f0::time_source::HalDuration;
 ///
 /// # Arguments
 /// * `base_color` - The color to modulate (typically white)
-/// * `elapsed` - Time elapsed since sequence started
+/// * `elapsed_ms` - Milliseconds elapsed since sequence started
 ///
 /// # Returns
 /// The color with modulated brightness based on sine wave position
-fn breathing_sine_wave(base_color: Rgb, elapsed: HalDuration) -> Rgb {
+fn breathing_sine_wave(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     // Breathing cycle period in milliseconds (4 seconds total)
     const PERIOD_MS: u64 = 4000;
 
     // Calculate position within the current breathing cycle (0.0 to 1.0)
-    let elapsed_ms = elapsed.as_millis();
     let time_in_cycle = (elapsed_ms % PERIOD_MS) as f32 / PERIOD_MS as f32;
 
     // Convert to angle in radians (0 to 2π)
@@ -39,11 +37,10 @@ fn breathing_sine_wave(base_color: Rgb, elapsed: HalDuration) -> Rgb {
 
 /// Timing function for continuous animation
 ///
-/// Returns Some(Duration::ZERO) to indicate that the animation should be
-/// serviced continuously (every frame) for smooth transitions. Never returns
-/// None since this is an infinite animation.
-fn continuous_timing(_elapsed: HalDuration) -> Option<HalDuration> {
-    Some(HalDuration(0))
+/// Returns `Continuous` so the animation is serviced every frame for smooth
+/// transitions. Never returns `Complete` since this is an infinite animation.
+fn continuous_timing(_elapsed_ms: u64) -> ServiceTiming {
+    ServiceTiming::Continuous
 }
 
 /// Create a breathing white sequence using function-based animation
@@ -54,7 +51,7 @@ fn continuous_timing(_elapsed: HalDuration) -> Option<HalDuration> {
 ///
 /// This is an alternative to the step-based breathing sequence, showing
 /// how the same visual effect can be achieved with algorithmic animation.
-pub fn create_breathing_sequence() -> RgbSequence<HalDuration, 16> {
+pub fn create_breathing_sequence() -> RgbSequence<16> {
     RgbSequence::from_function(WHITE, breathing_sine_wave, continuous_timing)
 }
 
@@ -65,13 +62,13 @@ pub fn create_breathing_sequence() -> RgbSequence<HalDuration, 16> {
 ///
 /// This is the original step-based implementation, kept for comparison.
 #[allow(dead_code)]
-pub fn create_breathing_sequence_step_based() -> RgbSequence<HalDuration, 16> {
+pub fn create_breathing_sequence_step_based() -> RgbSequence<16> {
     let dim_white = Rgb::from_u8(26, 26, 26);
 
     RgbSequence::builder()
-        .step(dim_white, HalDuration(2000), TransitionStyle::Linear)
+        .step(dim_white, 2000, TransitionStyle::Linear)
         .unwrap()
-        .step(WHITE, HalDuration(2000), TransitionStyle::Linear)
+        .step(WHITE, 2000, TransitionStyle::Linear)
         .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
@@ -82,13 +79,13 @@ pub fn create_breathing_sequence_step_based() -> RgbSequence<HalDuration, 16> {
 ///
 /// Smoothly transitions through red -> green -> blue over 12 seconds,
 /// creating a full spectrum color cycle. Loops infinitely.
-pub fn create_rainbow_sequence() -> RgbSequence<HalDuration, 16> {
+pub fn create_rainbow_sequence() -> RgbSequence<16> {
     RgbSequence::builder()
-        .step(RED, HalDuration(4000), TransitionStyle::Linear)
+        .step(RED, 4000, TransitionStyle::Linear)
         .unwrap()
-        .step(GREEN, HalDuration(4000), TransitionStyle::Linear)
+        .step(GREEN, 4000, TransitionStyle::Linear)
         .unwrap()
-        .step(BLUE, HalDuration(4000), TransitionStyle::Linear)
+        .step(BLUE, 4000, TransitionStyle::Linear)
         .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
@@ -99,23 +96,23 @@ pub fn create_rainbow_sequence() -> RgbSequence<HalDuration, 16> {
 ///
 /// Alternates between red flashes and blue flashes with off periods,
 /// creating a police siren effect. Loops infinitely.
-pub fn create_police_sequence() -> RgbSequence<HalDuration, 16> {
+pub fn create_police_sequence() -> RgbSequence<16> {
     RgbSequence::builder()
-        .step(RED, HalDuration(100), TransitionStyle::Step)
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
-        .step(BLACK, HalDuration(100), TransitionStyle::Step)
+        .step(BLACK, 100, TransitionStyle::Step)
         .unwrap()
-        .step(RED, HalDuration(100), TransitionStyle::Step)
+        .step(RED, 100, TransitionStyle::Step)
         .unwrap()
-        .step(BLACK, HalDuration(100), TransitionStyle::Step)
+        .step(BLACK, 100, TransitionStyle::Step)
         .unwrap()
-        .step(BLUE, HalDuration(100), TransitionStyle::Step)
+        .step(BLUE, 100, TransitionStyle::Step)
         .unwrap()
-        .step(BLACK, HalDuration(100), TransitionStyle::Step)
+        .step(BLACK, 100, TransitionStyle::Step)
         .unwrap()
-        .step(BLUE, HalDuration(100), TransitionStyle::Step)
+        .step(BLUE, 100, TransitionStyle::Step)
         .unwrap()
-        .step(BLACK, HalDuration(100), TransitionStyle::Step)
+        .step(BLACK, 100, TransitionStyle::Step)
         .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
@@ -131,13 +128,11 @@ pub fn create_police_sequence() -> RgbSequence<HalDuration, 16> {
 ///
 /// # Arguments
 /// * `base_color` - The base color to modulate (typically orange)
-/// * `elapsed` - Time elapsed since sequence started
+/// * `elapsed_ms` - Milliseconds elapsed since sequence started
 ///
 /// # Returns
 /// The color with modulated brightness and temperature to simulate flame flicker
-fn flame_flicker(base_color: Rgb, elapsed: HalDuration) -> Rgb {
-    let elapsed_ms = elapsed.as_millis();
-
+fn flame_flicker(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     // Use multiple sine waves at different frequencies to create pseudo-random flicker
     // Main flicker: fast, irregular brightness changes (~4 Hz)
     let fast_angle = (elapsed_ms as f32 * 0.004) * 2.0 * core::f32::consts::PI; // ~4 Hz
@@ -189,7 +184,7 @@ fn flame_flicker(base_color: Rgb, elapsed: HalDuration) -> Rgb {
 /// The effect combines multiple sine waves at different frequencies to create
 /// complex, pseudo-random brightness and color temperature variations.
 /// The flame stays within orange/yellow tones and never goes completely dark.
-pub fn create_flame_sequence() -> RgbSequence<HalDuration, 16> {
+pub fn create_flame_sequence() -> RgbSequence<16> {
     // Base flame color: warm orange
     let flame_orange = Rgb::from_u8(255, 102, 0);
 

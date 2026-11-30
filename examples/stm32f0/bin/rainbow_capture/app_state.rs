@@ -2,45 +2,45 @@ use rtt_target::rprintln;
 use stm32f0xx_hal::prelude::*;
 
 use rgb_sequencer::{
-    BLACK, RgbSequence8, RgbSequencer8, SequencerState, ServiceTiming, TimeDuration, TimeSource,
-    TransitionStyle,
+    BLACK, RgbSequence8, RgbSequencer8, SequencerState, ServiceTiming, TransitionStyle,
 };
-use stm32f0::time_source::{HalDuration, HalInstant, HalTimeSource};
+use stm32f0::clock;
 
 use crate::button::ButtonDebouncer;
 use crate::hardware_setup::{HardwareContext, Led1, Led2};
 use crate::sequences::create_rainbow_sequence;
 
 /// Type aliases for the sequencers
-type Sequencer1<'a> = RgbSequencer8<'a, HalInstant, Led1, HalTimeSource>;
-type Sequencer2<'a> = RgbSequencer8<'a, HalInstant, Led2, HalTimeSource>;
+type Sequencer1 = RgbSequencer8<Led1>;
+type Sequencer2 = RgbSequencer8<Led2>;
 
 /// Application state containing all runtime data
-pub struct AppState<'a> {
-    sequencer_1: Sequencer1<'a>,
-    sequencer_2: Sequencer2<'a>,
+pub struct AppState {
+    sequencer_1: Sequencer1,
+    sequencer_2: Sequencer2,
     button: crate::hardware_setup::Button,
     button_debouncer: ButtonDebouncer,
-    time_source: &'a HalTimeSource,
 }
 
-impl<'a> AppState<'a> {
+impl AppState {
     /// Initialize the application with hardware and sequences
-    pub fn new(hw: HardwareContext, time_source: &'a HalTimeSource) -> Self {
+    pub fn new(hw: HardwareContext) -> Self {
         // Create sequencers
-        let mut sequencer_1 = RgbSequencer8::new(hw.led_1, time_source);
-        let mut sequencer_2 = RgbSequencer8::new(hw.led_2, time_source);
+        let mut sequencer_1 = RgbSequencer8::new(hw.led_1);
+        let mut sequencer_2 = RgbSequencer8::new(hw.led_2);
 
         // Create and load sequences
         let sequence_1 = create_rainbow_sequence();
         let sequence_2 = RgbSequence8::builder()
-            .step(BLACK, HalDuration(0), TransitionStyle::Step)
+            .step(BLACK, 0, TransitionStyle::Step)
             .unwrap()
             .build()
             .unwrap();
 
-        sequencer_1.load_and_start(sequence_1).unwrap();
-        sequencer_2.load_and_start(sequence_2).unwrap();
+        // Both start from one clock reading, so they share a time origin
+        let now = clock::now();
+        sequencer_1.load_and_start(sequence_1, now).unwrap();
+        sequencer_2.load_and_start(sequence_2, now).unwrap();
 
         rprintln!("Both sequences started!");
         rprintln!("LED 1: Rainbow animation (red -> green -> blue)");
@@ -52,17 +52,16 @@ impl<'a> AppState<'a> {
             sequencer_2,
             button: hw.button,
             button_debouncer: ButtonDebouncer::new(200),
-            time_source,
         }
     }
 
     /// Handle button press - toggle pause/resume and color capture
-    fn handle_button_press(&mut self) {
+    fn handle_button_press(&mut self, now: u64) {
         match self.sequencer_1.state() {
             SequencerState::Running => {
                 rprintln!("Pausing LED 1 and capturing color to LED 2");
 
-                if let Err(e) = self.sequencer_1.pause() {
+                if let Err(e) = self.sequencer_1.pause(now) {
                     rprintln!("Pause error LED 1: {:?}", e);
                     return;
                 }
@@ -76,19 +75,19 @@ impl<'a> AppState<'a> {
 
                 let transition_sequence = RgbSequence8::builder()
                     .start_color(old_color)
-                    .step(captured_color, HalDuration(2000), TransitionStyle::Linear)
+                    .step(captured_color, 2000, TransitionStyle::Linear)
                     .unwrap()
                     .build()
                     .unwrap();
 
                 self.sequencer_2
-                    .load_and_start(transition_sequence)
+                    .load_and_start(transition_sequence, now)
                     .unwrap();
             }
             SequencerState::Paused => {
                 rprintln!("Resuming LED 1 animation");
 
-                if let Err(e) = self.sequencer_1.resume() {
+                if let Err(e) = self.sequencer_1.resume(now) {
                     rprintln!("Resume error LED 1: {:?}", e);
                 }
             }
@@ -102,7 +101,7 @@ impl<'a> AppState<'a> {
     }
 
     /// Service both sequencers and return the most urgent timing
-    fn service_sequencers(&mut self) -> ServiceTiming<HalDuration> {
+    fn service_sequencers(&mut self, now: u64) -> ServiceTiming {
         let state_1 = self.sequencer_1.state();
         let state_2 = self.sequencer_2.state();
 
@@ -110,9 +109,9 @@ impl<'a> AppState<'a> {
 
         // Service LED 1
         if state_1 == SequencerState::Running {
-            match self.sequencer_1.service() {
+            match self.sequencer_1.service(now) {
                 Ok(timing) => {
-                    result = Self::most_urgent(result, timing);
+                    result = result.min(timing);
                     if matches!(timing, ServiceTiming::Complete) {
                         rprintln!("LED 1 sequence completed");
                     }
@@ -125,9 +124,9 @@ impl<'a> AppState<'a> {
 
         // Service LED 2
         if state_2 == SequencerState::Running {
-            match self.sequencer_2.service() {
+            match self.sequencer_2.service(now) {
                 Ok(timing) => {
-                    result = Self::most_urgent(result, timing);
+                    result = result.min(timing);
                     if matches!(timing, ServiceTiming::Complete) {
                         rprintln!("LED 2 sequence completed");
                     }
@@ -141,53 +140,20 @@ impl<'a> AppState<'a> {
         result
     }
 
-    /// Helper to find the most urgent timing between two ServiceTimings
-    fn most_urgent(
-        a: ServiceTiming<HalDuration>,
-        b: ServiceTiming<HalDuration>,
-    ) -> ServiceTiming<HalDuration> {
-        match (a, b) {
-            // Continuous is always most urgent
-            (ServiceTiming::Continuous, _) | (_, ServiceTiming::Continuous) => {
-                ServiceTiming::Continuous
-            }
-            // Between two delays, choose the shorter one
-            (ServiceTiming::Delay(d1), ServiceTiming::Delay(d2)) => {
-                if d1.as_millis() < d2.as_millis() {
-                    ServiceTiming::Delay(d1)
-                } else {
-                    ServiceTiming::Delay(d2)
-                }
-            }
-            // If one is Delay and other is Complete, use Delay
-            (ServiceTiming::Delay(d), _) | (_, ServiceTiming::Delay(d)) => ServiceTiming::Delay(d),
-            // Both Complete
-            _ => ServiceTiming::Complete,
-        }
-    }
-
     /// Check for button press and handle it
-    fn is_button_pressed(&mut self) -> bool {
+    fn is_button_pressed(&mut self, now: u64) -> bool {
         let button_is_low = self.button.is_low().unwrap();
-        let current_time = self.time_source.now();
-
-        self.button_debouncer
-            .check_press(button_is_low, current_time.as_millis())
+        self.button_debouncer.check_press(button_is_low, now)
     }
 
     /// Sleep until next service time is needed
-    fn sleep_until_next_service(&self, timing: ServiceTiming<HalDuration>) {
+    fn sleep_until_next_service(&self, timing: ServiceTiming, now: u64) {
         match timing {
             ServiceTiming::Continuous => {
                 // Continuous animation - target ~60fps (16ms)
-                let current_time = self.time_source.now();
-                let target_time = current_time.as_millis().wrapping_add(16);
-                loop {
+                let target = now + 16;
+                while clock::now() < target {
                     cortex_m::asm::wfi();
-                    let now = self.time_source.now();
-                    if now.as_millis().wrapping_sub(target_time) < 0x8000_0000 {
-                        break;
-                    }
                 }
             }
             ServiceTiming::Delay(_) => {
@@ -206,16 +172,19 @@ impl<'a> AppState<'a> {
         rprintln!("=== System Ready ===");
 
         loop {
+            // One clock reading per pass keeps both LEDs on the same timeline
+            let now = clock::now();
+
             // Check for button press
-            if self.is_button_pressed() {
-                self.handle_button_press();
+            if self.is_button_pressed(now) {
+                self.handle_button_press(now);
             }
 
             // Service sequencers
-            let timing = self.service_sequencers();
+            let timing = self.service_sequencers(now);
 
             // Sleep until next service needed
-            self.sleep_until_next_service(timing);
+            self.sleep_until_next_service(timing, now);
         }
     }
 }

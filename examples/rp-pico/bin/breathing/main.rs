@@ -14,11 +14,10 @@ use rp_pico::hal::{
 use rtt_target::{rprintln, rtt_init_print};
 
 use rp_pico_examples::rgb_led::PwmRgbLed;
-use rp_pico_examples::time::{Duration, HardwareTimer, Instant};
 
-use rgb_sequencer::{Rgb, RgbSequence8, RgbSequencer8, ServiceTiming, TimeDuration, WHITE};
+use rgb_sequencer::{Rgb, RgbSequence8, RgbSequencer8, ServiceTiming, WHITE};
 
-pub const FRAME_RATE_MS: u64 = 16;
+pub const FRAME_RATE_MS: u32 = 16;
 
 /// Type alias for the RGB LED using PWM channels
 pub type Led = PwmRgbLed<
@@ -28,12 +27,11 @@ pub type Led = PwmRgbLed<
 >;
 
 /// Sine-based breathing effect function
-fn breathing_sine_wave(base_color: Rgb, elapsed: Duration) -> Rgb {
+fn breathing_sine_wave(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     // Breathing cycle period in milliseconds (4 seconds total)
     const PERIOD_MS: u64 = 4000;
 
     // Calculate position within the current breathing cycle (0.0 to 1.0)
-    let elapsed_ms = elapsed.as_millis();
     let time_in_cycle = (elapsed_ms % PERIOD_MS) as f32 / PERIOD_MS as f32;
 
     // Convert to angle in radians (0 to 2π)
@@ -51,8 +49,8 @@ fn breathing_sine_wave(base_color: Rgb, elapsed: Duration) -> Rgb {
 }
 
 /// Timing function for continuous animation
-fn continuous_timing(_elapsed: Duration) -> Option<Duration> {
-    Some(Duration::ZERO)
+fn continuous_timing(_elapsed_ms: u64) -> ServiceTiming {
+    ServiceTiming::Continuous
 }
 
 #[entry]
@@ -127,21 +125,19 @@ fn main() -> ! {
     // Create RGB LED (common anode = true)
     let led = PwmRgbLed::new(red_channel, green_channel, blue_channel, true);
 
-    // Create hardware timer
+    // The RP2040 timer counts microseconds in 64 bits; the sequencer takes milliseconds
     let timer = Timer::new(pac.TIMER, &mut pac.RESETS, &clocks);
-    let time_source = HardwareTimer::new(timer);
+    let millis = || timer.get_counter().ticks() / 1000;
 
     rprintln!("=== Hardware Ready ===");
 
     // Create sequencer
-    let mut sequencer: RgbSequencer8<Instant, Led, HardwareTimer> =
-        RgbSequencer8::new(led, &time_source);
+    let mut sequencer: RgbSequencer8<Led> = RgbSequencer8::new(led);
 
     // Create breathing sequence using function-based animation
-    let sequence =
-        RgbSequence8::<Duration>::from_function(WHITE, breathing_sine_wave, continuous_timing);
+    let sequence = RgbSequence8::from_function(WHITE, breathing_sine_wave, continuous_timing);
 
-    sequencer.load_and_start(sequence).unwrap();
+    sequencer.load_and_start(sequence, millis()).unwrap();
 
     rprintln!("Breathing sequence started");
 
@@ -149,14 +145,14 @@ fn main() -> ! {
     let mut delay = Delay::new(core.SYST, clocks.system_clock.freq().to_Hz());
 
     loop {
-        match sequencer.service().unwrap() {
+        match sequencer.service(millis()).unwrap() {
             ServiceTiming::Continuous => {
                 // Function-based animation - maintain frame rate
-                delay.delay_ms(FRAME_RATE_MS as u32);
+                delay.delay_ms(FRAME_RATE_MS);
             }
-            ServiceTiming::Delay(delay_duration) => {
+            ServiceTiming::Delay(hold_ms) => {
                 // Should not happen for function-based sequence
-                delay.delay_ms(delay_duration.as_millis() as u32);
+                delay.delay_ms(hold_ms.get());
             }
             ServiceTiming::Complete => {
                 // Should not happen for infinite sequence

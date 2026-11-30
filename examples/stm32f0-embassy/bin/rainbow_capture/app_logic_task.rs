@@ -6,30 +6,17 @@ use rgb_sequencer::{
 };
 
 use crate::types::{
-    BUTTON_SIGNAL, COLOR_RESPONSE_SIGNAL, EmbassyDuration, ExtendedCommand, LedId,
-    RGB_COMMAND_CHANNEL,
+    BUTTON_SIGNAL, COLOR_RESPONSE_SIGNAL, ExtendedCommand, LedId, RGB_COMMAND_CHANNEL,
 };
 
 /// Create a rainbow cycle sequence (red -> green -> blue)
-fn create_rainbow_sequence() -> RgbSequence8<EmbassyDuration> {
+fn create_rainbow_sequence() -> RgbSequence8 {
     RgbSequence8::builder()
-        .step(
-            RED,
-            EmbassyDuration(embassy_time::Duration::from_millis(4000)),
-            TransitionStyle::Linear,
-        )
+        .step(RED, 4000, TransitionStyle::Linear)
         .unwrap()
-        .step(
-            GREEN,
-            EmbassyDuration(embassy_time::Duration::from_millis(4000)),
-            TransitionStyle::Linear,
-        )
+        .step(GREEN, 4000, TransitionStyle::Linear)
         .unwrap()
-        .step(
-            BLUE,
-            EmbassyDuration(embassy_time::Duration::from_millis(4000)),
-            TransitionStyle::Linear,
-        )
+        .step(BLUE, 4000, TransitionStyle::Linear)
         .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
@@ -37,31 +24,19 @@ fn create_rainbow_sequence() -> RgbSequence8<EmbassyDuration> {
 }
 
 /// Create a static color sequence that holds a single color
-fn create_static_sequence(color: Rgb) -> RgbSequence8<EmbassyDuration> {
+fn create_static_sequence(color: Rgb) -> RgbSequence8 {
     RgbSequence8::builder()
-        .step(
-            color,
-            EmbassyDuration(embassy_time::Duration::from_millis(0)),
-            TransitionStyle::Step,
-        )
+        .step(color, 0, TransitionStyle::Step)
         .unwrap()
         .build()
         .unwrap()
 }
 
 /// Create a smooth transition sequence from one color to another
-fn create_transition_sequence(
-    from: Rgb,
-    to: Rgb,
-    duration_ms: u64,
-) -> RgbSequence8<EmbassyDuration> {
+fn create_transition_sequence(from: Rgb, to: Rgb, duration_ms: u32) -> RgbSequence8 {
     RgbSequence8::builder()
         .start_color(from)
-        .step(
-            to,
-            EmbassyDuration(embassy_time::Duration::from_millis(duration_ms)),
-            TransitionStyle::Linear,
-        )
+        .step(to, duration_ms, TransitionStyle::Linear)
         .unwrap()
         .build()
         .unwrap()

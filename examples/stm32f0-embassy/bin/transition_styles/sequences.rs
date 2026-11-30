@@ -1,41 +1,40 @@
 use rgb_sequencer::{
-    BLACK, BLUE, CYAN, GREEN, LoopCount, MAGENTA, RED, RgbSequence16, TimeDuration,
-    TransitionStyle, WHITE, YELLOW,
+    BLACK, BLUE, CYAN, GREEN, LoopCount, MAGENTA, RED, RgbSequence16, TransitionStyle, WHITE,
+    YELLOW,
 };
-use stm32f0_embassy::time_wrapper::EmbassyDuration;
 
 /// Create a sequence cycling through colors with the specified transition style
-pub fn create_transition_sequence(transition: TransitionStyle) -> RgbSequence16<EmbassyDuration> {
-    let duration = EmbassyDuration::from_millis(1000);
+pub fn create_transition_sequence(transition: TransitionStyle) -> RgbSequence16 {
+    let duration_ms = 1000;
 
     RgbSequence16::builder()
-        .step(RED, duration, transition)
+        .step(RED, duration_ms, transition)
         .unwrap()
-        .step(BLACK, duration, transition)
+        .step(BLACK, duration_ms, transition)
         .unwrap()
-        .step(GREEN, duration, transition)
+        .step(GREEN, duration_ms, transition)
         .unwrap()
-        .step(BLACK, duration, transition)
+        .step(BLACK, duration_ms, transition)
         .unwrap()
-        .step(BLUE, duration, transition)
+        .step(BLUE, duration_ms, transition)
         .unwrap()
-        .step(BLACK, duration, transition)
+        .step(BLACK, duration_ms, transition)
         .unwrap()
-        .step(WHITE, duration, transition)
+        .step(WHITE, duration_ms, transition)
         .unwrap()
-        .step(BLACK, duration, transition)
+        .step(BLACK, duration_ms, transition)
         .unwrap()
-        .step(YELLOW, duration, transition)
+        .step(YELLOW, duration_ms, transition)
         .unwrap()
-        .step(BLACK, duration, transition)
+        .step(BLACK, duration_ms, transition)
         .unwrap()
-        .step(CYAN, duration, transition)
+        .step(CYAN, duration_ms, transition)
         .unwrap()
-        .step(BLACK, duration, transition)
+        .step(BLACK, duration_ms, transition)
         .unwrap()
-        .step(MAGENTA, duration, transition)
+        .step(MAGENTA, duration_ms, transition)
         .unwrap()
-        .step(BLACK, duration, transition)
+        .step(BLACK, duration_ms, transition)
         .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()

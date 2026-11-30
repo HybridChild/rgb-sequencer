@@ -2,9 +2,8 @@ use defmt::info;
 use embassy_futures::select::{Either, select};
 use embassy_stm32::peripherals::TIM3;
 use embassy_stm32::timer::simple_pwm::SimplePwm;
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use rgb_sequencer::{Rgb, RgbLed, RgbSequencer, ServiceTiming};
-use stm32f0_embassy::time_wrapper::{EmbassyInstant, EmbassyTimeSource};
 
 use crate::types::RGB_COMMAND_CHANNEL;
 
@@ -55,8 +54,7 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
     info!("RGB task started");
 
     let led_1 = EmbassyPwmRgbLed::new(pwm_tim3, max_duty_tim3, true);
-    let time_source = EmbassyTimeSource::new();
-    let mut sequencer = RgbSequencer::<EmbassyInstant, _, _, 16>::new(led_1, &time_source);
+    let mut sequencer = RgbSequencer::<_, 16>::new(led_1);
 
     info!("Sequencer created");
 
@@ -71,39 +69,42 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
         {
             Either::First(command) => {
                 info!("Handling command");
+                let now = Instant::now().as_millis();
 
                 match command.action {
                     rgb_sequencer::SequencerAction16::Load(seq) => {
-                        if let Err(e) = sequencer.load_and_start(seq) {
+                        if let Err(e) = sequencer.load_and_start(seq, now) {
                             info!("Load and start error: {:?}", e);
                         }
                     }
                     _ => {
-                        if let Err(e) = sequencer.handle_action(command.action) {
+                        if let Err(e) = sequencer.handle_action(command.action, now) {
                             info!("Action error: {:?}", e);
                         }
                     }
                 }
 
-                next_service_delay = service_and_get_delay(&mut sequencer);
+                next_service_delay = service_and_get_delay(&mut sequencer, now);
             }
             Either::Second(_) => {
-                next_service_delay = service_and_get_delay(&mut sequencer);
+                let now = Instant::now().as_millis();
+                next_service_delay = service_and_get_delay(&mut sequencer, now);
             }
         }
     }
 }
 
 fn service_and_get_delay(
-    sequencer: &mut RgbSequencer<EmbassyInstant, EmbassyPwmRgbLed<TIM3>, EmbassyTimeSource, 16>,
+    sequencer: &mut RgbSequencer<EmbassyPwmRgbLed<TIM3>, 16>,
+    now: u64,
 ) -> Duration {
     if !sequencer.is_running() {
         return Duration::from_secs(3600);
     }
 
-    match sequencer.service() {
+    match sequencer.service(now) {
         Ok(ServiceTiming::Continuous) => Duration::from_millis(16),
-        Ok(ServiceTiming::Delay(delay)) => delay.0,
+        Ok(ServiceTiming::Delay(delay)) => Duration::from_millis(delay.get().into()),
         Ok(ServiceTiming::Complete) => {
             info!("Sequence completed");
             Duration::from_secs(3600)

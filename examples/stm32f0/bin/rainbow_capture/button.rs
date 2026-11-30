@@ -1,7 +1,7 @@
 /// Simple button debouncer for handling button press detection
 pub struct ButtonDebouncer {
     pressed: bool,
-    last_press_time: u32,
+    last_press_time: u64,
     debounce_ms: u32,
 }
 
@@ -22,16 +22,16 @@ impl ButtonDebouncer {
     ///
     /// # Arguments
     /// * `button_is_low` - Current state of the button (true if pressed)
-    /// * `current_time_ms` - Current time in milliseconds
+    /// * `now` - Clock reading in milliseconds
     ///
     /// # Returns
     /// `true` if a valid button press was detected (after debounce period)
-    pub fn check_press(&mut self, button_is_low: bool, current_time_ms: u32) -> bool {
+    pub fn check_press(&mut self, button_is_low: bool, now: u64) -> bool {
         if button_is_low && !self.pressed {
-            let time_diff = current_time_ms.wrapping_sub(self.last_press_time);
-            if time_diff >= self.debounce_ms {
+            let time_diff = now - self.last_press_time;
+            if time_diff >= u64::from(self.debounce_ms) {
                 self.pressed = true;
-                self.last_press_time = current_time_ms;
+                self.last_press_time = now;
                 return true;
             }
         } else if !button_is_low && self.pressed {

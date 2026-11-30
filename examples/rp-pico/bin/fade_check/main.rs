@@ -26,20 +26,19 @@ use rp_pico::hal::{
 use rtt_target::{rprintln, rtt_init_print};
 
 use rp_pico_examples::rgb_led::PwmRgbLed;
-use rp_pico_examples::time::{Duration, HardwareTimer, Instant};
 
 use rgb_sequencer::{
     BLACK, DEFAULT_COLOR_EPSILON, LoopCount, RED, Rgb, RgbSequence8, RgbSequencer8, ServiceTiming,
-    TimeDuration, TransitionStyle,
+    TransitionStyle,
 };
 
-pub const FRAME_RATE_MS: u64 = 16;
+pub const FRAME_RATE_MS: u32 = 16;
 
 /// Ten seconds keeps the per-frame step well above the epsilon threshold. Past about 16
 /// seconds a full-range fade moves less than [`DEFAULT_COLOR_EPSILON`] per frame, and
 /// the sequencer starts skipping LED writes - stepping that comes from the epsilon
 /// rather than from the color math.
-const FADE_MS: u64 = 10_000;
+const FADE_MS: u32 = 10_000;
 
 /// Zero rather than [`DEFAULT_COLOR_EPSILON`], so that every frame reaches the LED and
 /// the statistics below measure the color pipeline instead of the write-suppression
@@ -129,28 +128,27 @@ fn main() -> ! {
 
     let led = PwmRgbLed::new(red_channel, green_channel, blue_channel, true);
 
+    // The RP2040 timer counts microseconds in 64 bits; the sequencer takes milliseconds
     let timer = Timer::new(pac.TIMER, &mut pac.RESETS, &clocks);
-    let time_source = HardwareTimer::new(timer);
+    let millis = || timer.get_counter().ticks() / 1000;
 
-    let mut sequencer: RgbSequencer8<Instant, Led, HardwareTimer> =
-        RgbSequencer8::with_epsilon(led, &time_source, EPSILON);
+    let mut sequencer: RgbSequencer8<Led> = RgbSequencer8::with_epsilon(led, EPSILON);
 
-    let fade = Duration::from_millis(FADE_MS);
-    let sequence = RgbSequence8::<Duration>::builder()
+    let sequence = RgbSequence8::builder()
         .start_color(BLACK)
-        .step(RED, fade, TransitionStyle::Linear)
+        .step(RED, FADE_MS, TransitionStyle::Linear)
         .unwrap()
-        .step(BLACK, fade, TransitionStyle::Linear)
+        .step(BLACK, FADE_MS, TransitionStyle::Linear)
         .unwrap()
-        .step(AMBER, fade, TransitionStyle::Linear)
+        .step(AMBER, FADE_MS, TransitionStyle::Linear)
         .unwrap()
-        .step(BLACK, fade, TransitionStyle::Linear)
+        .step(BLACK, FADE_MS, TransitionStyle::Linear)
         .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
 
-    sequencer.load_and_start(sequence).unwrap();
+    sequencer.load_and_start(sequence, millis()).unwrap();
 
     // rtt-target's single-argument arm writes the string verbatim rather than
     // formatting it, so every placeholder below needs a positional argument.
@@ -184,14 +182,16 @@ fn main() -> ! {
     let mut largest_at = 0u32;
 
     loop {
-        let timing = sequencer.service().unwrap();
+        // One reading per frame, so the service and the position report agree
+        let now = millis();
+        let timing = sequencer.service(now).unwrap();
 
         let color = sequencer.current_color();
 
         // Report once per ramp rather than per frame, so the numbers survive RTT drops.
         // Closing the previous ramp before this frame is counted keeps the boundary,
         // where the color barely moves, out of both ramps' statistics.
-        if let Some(position) = sequencer.current_position()
+        if let Some(position) = sequencer.current_position(now)
             && position.step_index != step_index
         {
             rprintln!(
@@ -237,8 +237,8 @@ fn main() -> ! {
         }
 
         match timing {
-            ServiceTiming::Continuous => delay.delay_ms(FRAME_RATE_MS as u32),
-            ServiceTiming::Delay(duration) => delay.delay_ms(duration.as_millis() as u32),
+            ServiceTiming::Continuous => delay.delay_ms(FRAME_RATE_MS),
+            ServiceTiming::Delay(hold_ms) => delay.delay_ms(hold_ms.get()),
             ServiceTiming::Complete => break,
         }
     }

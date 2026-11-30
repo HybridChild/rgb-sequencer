@@ -17,8 +17,7 @@ use stm32f0xx_hal::{
 use stm32f0::rgb_led::PwmRgbLed;
 
 use rgb_sequencer::{
-    BLACK, LoopCount, RgbSequence8, RgbSequencer8, ServiceTiming, TimeDuration, TimeInstant,
-    TimeSource, TransitionStyle,
+    BLACK, LoopCount, RgbSequence8, RgbSequencer8, ServiceTiming, TransitionStyle,
     colors::{degrees, hue},
 };
 
@@ -29,75 +28,7 @@ pub type Led1 = PwmRgbLed<
     pwm::PwmChannels<pac::TIM3, pwm::C3>,
 >;
 
-pub const FRAME_RATE_MS: u64 = 16;
-
-/// Duration type using milliseconds
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct BlinkyDuration(pub u64);
-
-impl TimeDuration for BlinkyDuration {
-    const ZERO: Self = BlinkyDuration(0);
-
-    fn as_millis(&self) -> u64 {
-        self.0
-    }
-
-    fn from_millis(millis: u64) -> Self {
-        BlinkyDuration(millis)
-    }
-
-    fn saturating_sub(self, other: Self) -> Self {
-        BlinkyDuration(self.0.saturating_sub(other.0))
-    }
-}
-
-/// Instant type representing a point in time (in milliseconds)
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct BlinkyInstant(u64);
-
-impl TimeInstant for BlinkyInstant {
-    type Duration = BlinkyDuration;
-
-    fn duration_since(&self, earlier: Self) -> Self::Duration {
-        BlinkyDuration(self.0.saturating_sub(earlier.0))
-    }
-
-    fn checked_add(self, duration: Self::Duration) -> Option<Self> {
-        Some(BlinkyInstant(self.0.saturating_add(duration.0)))
-    }
-
-    fn checked_sub(self, duration: Self::Duration) -> Option<Self> {
-        self.0.checked_sub(duration.0).map(BlinkyInstant)
-    }
-}
-
-/// Simple time source that increments on each call
-///
-/// This works because we call `now()` only after each service/delay cycle,
-/// so the time advances naturally with the delays.
-pub struct BlinkyTimeSource {
-    current_time: core::cell::Cell<u64>,
-}
-
-impl BlinkyTimeSource {
-    pub fn new() -> Self {
-        Self {
-            current_time: core::cell::Cell::new(0),
-        }
-    }
-
-    /// Advance time by the given duration
-    pub fn advance(&self, duration: BlinkyDuration) {
-        let current = self.current_time.get();
-        self.current_time.set(current + duration.as_millis());
-    }
-}
-
-impl TimeSource<BlinkyInstant> for BlinkyTimeSource {
-    fn now(&self) -> BlinkyInstant {
-        BlinkyInstant(self.current_time.get())
-    }
-}
+pub const FRAME_RATE_MS: u32 = 16;
 
 /// Configure the system clock
 fn configure_clock(flash: &mut pac::FLASH, rcc: pac::RCC) -> stm32f0xx_hal::rcc::Rcc {
@@ -153,46 +84,47 @@ fn main() -> ! {
     let gpiob = dp.GPIOB.split(&mut rcc);
 
     let led_1 = setup_led1(gpioa.pa6, gpioa.pa7, gpiob.pb0, dp.TIM3, &mut rcc);
-    let time_source = BlinkyTimeSource::new();
 
     rprintln!("=== Hardware Ready ===");
 
-    let mut sequencer: RgbSequencer8<BlinkyInstant, Led1, BlinkyTimeSource> =
-        RgbSequencer8::new(led_1, &time_source);
+    let mut sequencer: RgbSequencer8<Led1> = RgbSequencer8::new(led_1);
 
     // Create a sequence
-    let sequence = RgbSequence8::<BlinkyDuration>::builder()
-        .step(hue(degrees(60)), BlinkyDuration(0), TransitionStyle::Step)
+    let sequence = RgbSequence8::builder()
+        .step(hue(degrees(60)), 0, TransitionStyle::Step)
         .unwrap() // Yellow
-        .step(BLACK, BlinkyDuration(1000), TransitionStyle::Linear)
+        .step(BLACK, 1000, TransitionStyle::Linear)
         .unwrap() // Fade out
-        .step(hue(degrees(180)), BlinkyDuration(0), TransitionStyle::Step)
+        .step(hue(degrees(180)), 0, TransitionStyle::Step)
         .unwrap() // Cyan
-        .step(BLACK, BlinkyDuration(1000), TransitionStyle::Linear)
+        .step(BLACK, 1000, TransitionStyle::Linear)
         .unwrap() // Fade out
-        .step(hue(degrees(300)), BlinkyDuration(0), TransitionStyle::Step)
+        .step(hue(degrees(300)), 0, TransitionStyle::Step)
         .unwrap() // Purple
-        .step(BLACK, BlinkyDuration(1000), TransitionStyle::Linear)
+        .step(BLACK, 1000, TransitionStyle::Linear)
         .unwrap() // Fade out
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
 
-    sequencer.load_and_start(sequence).unwrap();
+    // No interrupt-driven clock here: time advances by exactly what the loop delays.
+    let mut now: u64 = 0;
+
+    sequencer.load_and_start(sequence, now).unwrap();
 
     rprintln!("Sequence started");
 
     loop {
-        match sequencer.service().unwrap() {
+        match sequencer.service(now).unwrap() {
             ServiceTiming::Continuous => {
                 // Linear transition - maintain frame rate
-                delay.delay_ms(FRAME_RATE_MS as u32);
-                time_source.advance(BlinkyDuration(FRAME_RATE_MS));
+                delay.delay_ms(FRAME_RATE_MS);
+                now += u64::from(FRAME_RATE_MS);
             }
-            ServiceTiming::Delay(delay_duration) => {
+            ServiceTiming::Delay(hold_ms) => {
                 // Step transition - delay for the specified time
-                delay.delay_ms(delay_duration.as_millis() as u32);
-                time_source.advance(delay_duration);
+                delay.delay_ms(hold_ms.get());
+                now += u64::from(hold_ms.get());
             }
             ServiceTiming::Complete => {
                 // Sequence complete
