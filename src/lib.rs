@@ -4,7 +4,7 @@
 
 //! `no_std` RGB LED animation library for embedded systems.
 //!
-//! Provides step-based and function-based color sequences with trait abstractions for LED hardware and timing.
+//! Provides step-based and function-based color sequences with a trait abstraction for LED hardware.
 //! Zero heap allocation, platform-independent, and entirely free of floating-point math.
 //!
 //! # Core Types
@@ -13,7 +13,6 @@
 //! - **`RgbSequence`** - Defines an animation (steps, loops, transitions, colors)
 //! - **`RgbSequencer`** - Controls a single LED through sequences with state management
 //! - **`RgbLed`** - Trait for LED hardware abstraction
-//! - **`TimeSource`** - Trait for timing system abstraction
 //! - **`TransitionStyle`** - How to animate between colors (Step, Linear, EaseIn/Out)
 //!
 //! # Color Helpers
@@ -28,7 +27,6 @@ pub mod command;
 mod fixed;
 pub mod sequence;
 pub mod sequencer;
-pub mod time;
 pub mod types;
 
 pub use color::Rgb;
@@ -38,7 +36,6 @@ pub use sequence::{RgbSequence, SequenceBuilder, StepPosition};
 pub use sequencer::{
     DEFAULT_COLOR_EPSILON, Position, RgbLed, RgbSequencer, SequencerError, SequencerState,
 };
-pub use time::{TimeDuration, TimeInstant, TimeSource};
 pub use types::{LoopCount, SequenceError, SequenceStep, ServiceTiming, TransitionStyle};
 
 /// Full-scale channel value.
@@ -71,13 +68,13 @@ pub const MAGENTA: Rgb = Rgb::new(FULL, 0, FULL);
 // Type aliases for common sequencer capacities
 
 /// RGB sequencer with capacity for 4 steps.
-pub type RgbSequencer4<'t, I, L, T> = RgbSequencer<'t, I, L, T, 4>;
+pub type RgbSequencer4<L> = RgbSequencer<L, 4>;
 
 /// RGB sequencer with capacity for 8 steps.
-pub type RgbSequencer8<'t, I, L, T> = RgbSequencer<'t, I, L, T, 8>;
+pub type RgbSequencer8<L> = RgbSequencer<L, 8>;
 
 /// RGB sequencer with capacity for 16 steps.
-pub type RgbSequencer16<'t, I, L, T> = RgbSequencer<'t, I, L, T, 16>;
+pub type RgbSequencer16<L> = RgbSequencer<L, 16>;
 
 /// RGB sequence with capacity for 4 steps.
 pub type RgbSequence4 = RgbSequence<4>;

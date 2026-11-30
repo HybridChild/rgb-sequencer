@@ -3,7 +3,6 @@
 use crate::color::Rgb;
 use crate::command::SequencerAction;
 use crate::sequence::RgbSequence;
-use crate::time::{TimeDuration, TimeInstant, TimeSource};
 use crate::types::ServiceTiming;
 use crate::{BLACK, FULL};
 
@@ -76,50 +75,52 @@ impl core::fmt::Display for SequencerError {
 }
 
 /// Controls a single RGB LED through sequences.
-pub struct RgbSequencer<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> {
+///
+/// Methods that depend on time take `now`, the application's clock reading in milliseconds. The sequencer never reads a clock itself, so passing the same `now` to every sequencer serviced in a frame keeps them exactly in sync. Clock arithmetic wraps, so no value of `now` can make a call panic.
+pub struct RgbSequencer<L: RgbLed, const N: usize> {
     led: L,
-    time_source: &'t T,
-    state: SequencerState,
+    playback: Playback,
     sequence: Option<RgbSequence<N>>,
-    start_time: Option<I>,
-    pause_start_time: Option<I>,
     current_color: Rgb,
     color_epsilon: u16,
     brightness: u16,
 }
 
+/// Lifecycle state, carrying the time each state needs.
+///
+/// A running sequencer has an origin and a paused one has a position, by construction, so neither is ever unwrapped or left stale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Playback {
+    Idle,
+    Loaded,
+    /// Elapsed time is `now - origin`, wrapping.
+    Running {
+        origin: u64,
+    },
+    /// Elapsed time when playback paused, which is where it resumes.
+    Paused {
+        position: u64,
+    },
+    Complete,
+}
+
 /// Default per-channel threshold below which a color change is not written to the LED.
 pub const DEFAULT_COLOR_EPSILON: u16 = 64;
 
-impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequencer<'t, I, L, T, N> {
+impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
     /// Creates sequencer with LED off and default color epsilon.
-    pub fn new(mut led: L, time_source: &'t T) -> Self {
-        led.set_color(BLACK);
-
-        Self {
-            led,
-            time_source,
-            state: SequencerState::Idle,
-            sequence: None,
-            start_time: None,
-            pause_start_time: None,
-            current_color: BLACK,
-            color_epsilon: DEFAULT_COLOR_EPSILON,
-            brightness: FULL,
-        }
+    pub fn new(led: L) -> Self {
+        Self::with_epsilon(led, DEFAULT_COLOR_EPSILON)
     }
 
     /// Creates sequencer with custom color epsilon threshold.
-    pub fn with_epsilon(mut led: L, time_source: &'t T, epsilon: u16) -> Self {
+    pub fn with_epsilon(mut led: L, epsilon: u16) -> Self {
         led.set_color(BLACK);
 
         Self {
             led,
-            time_source,
-            state: SequencerState::Idle,
+            playback: Playback::Idle,
             sequence: None,
-            start_time: None,
-            pause_start_time: None,
             current_color: BLACK,
             color_epsilon: epsilon,
             brightness: FULL,
@@ -127,17 +128,23 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
     }
 
     /// Dispatches action to appropriate method.
-    pub fn handle_action(&mut self, action: SequencerAction<N>) -> Result<(), SequencerError> {
+    ///
+    /// `now` is used by `Start`, `Pause`, `Resume` and `Restart`, and ignored by the rest.
+    pub fn handle_action(
+        &mut self,
+        action: SequencerAction<N>,
+        now: u64,
+    ) -> Result<(), SequencerError> {
         match action {
             SequencerAction::Load(sequence) => {
                 self.load(sequence);
                 Ok(())
             }
-            SequencerAction::Start => self.start(),
+            SequencerAction::Start => self.start(now),
             SequencerAction::Stop => self.stop(),
-            SequencerAction::Pause => self.pause(),
-            SequencerAction::Resume => self.resume(),
-            SequencerAction::Restart => self.restart(),
+            SequencerAction::Pause => self.pause(now),
+            SequencerAction::Resume => self.resume(now),
+            SequencerAction::Restart => self.restart(now),
             SequencerAction::Clear => {
                 self.clear();
                 Ok(())
@@ -149,83 +156,63 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
         }
     }
 
-    /// Loads a sequence.
+    /// Loads a sequence, replacing any current one, and transitions to `Loaded` state.
     pub fn load(&mut self, sequence: RgbSequence<N>) {
         self.sequence = Some(sequence);
-        self.start_time = None;
-        self.pause_start_time = None;
-        self.state = SequencerState::Loaded;
+        self.playback = Playback::Loaded;
     }
 
-    /// Starts sequence playback.
+    /// Starts sequence playback, with elapsed time measured from `now`.
     ///
     /// Transitions from `Loaded` to `Running` state.
-    pub fn start(&mut self) -> Result<(), SequencerError> {
-        if self.state != SequencerState::Loaded {
-            return Err(SequencerError::InvalidState {
-                expected: "Loaded",
-                actual: self.state,
-            });
+    pub fn start(&mut self, now: u64) -> Result<(), SequencerError> {
+        if self.playback != Playback::Loaded {
+            return Err(self.invalid_state("Loaded"));
         }
 
         if self.sequence.is_none() {
             return Err(SequencerError::NoSequenceLoaded);
         }
 
-        self.start_time = Some(self.time_source.now());
-        self.state = SequencerState::Running;
+        self.playback = Playback::Running { origin: now };
         Ok(())
     }
 
     /// Loads and immediately starts a sequence.
     ///
     /// Convenience method that combines `load()` and `start()`.
-    pub fn load_and_start(&mut self, sequence: RgbSequence<N>) -> Result<(), SequencerError> {
+    pub fn load_and_start(
+        &mut self,
+        sequence: RgbSequence<N>,
+        now: u64,
+    ) -> Result<(), SequencerError> {
         self.load(sequence);
-        self.start()
+        self.start(now)
     }
 
-    /// Restarts sequence from beginning.
+    /// Restarts sequence from beginning, with elapsed time measured from `now`.
     ///
-    /// Resets the start time and transitions to `Running` state.
-    pub fn restart(&mut self) -> Result<(), SequencerError> {
-        match self.state {
-            SequencerState::Running | SequencerState::Paused | SequencerState::Complete => {
+    /// Transitions from `Running`, `Paused` or `Complete` to `Running` state.
+    pub fn restart(&mut self, now: u64) -> Result<(), SequencerError> {
+        match self.playback {
+            Playback::Running { .. } | Playback::Paused { .. } | Playback::Complete => {
                 if self.sequence.is_none() {
                     return Err(SequencerError::NoSequenceLoaded);
                 }
 
-                self.start_time = Some(self.time_source.now());
-                self.pause_start_time = None;
-                self.state = SequencerState::Running;
+                self.playback = Playback::Running { origin: now };
                 Ok(())
             }
-            _ => Err(SequencerError::InvalidState {
-                expected: "Running, Paused, or Complete",
-                actual: self.state,
-            }),
+            _ => Err(self.invalid_state("Running, Paused, or Complete")),
         }
     }
 
-    /// Services sequencer, updating LED if color changed.
+    /// Services sequencer at `now`, updating LED if color changed.
     ///
     /// Must be called from `Running` state. Returns timing hint for next service call.
     #[inline]
-    pub fn service(&mut self) -> Result<ServiceTiming, SequencerError> {
-        if self.state != SequencerState::Running {
-            return Err(SequencerError::InvalidState {
-                expected: "Running",
-                actual: self.state,
-            });
-        }
-
-        let sequence = self.sequence.as_ref().unwrap();
-        let start_time = self.start_time.unwrap();
-        let current_time = self.time_source.now();
-        let elapsed_ms = current_time.duration_since(start_time).as_millis();
-
-        // Evaluate color and timing
-        let (new_color, timing) = sequence.evaluate(elapsed_ms);
+    pub fn service(&mut self, now: u64) -> Result<ServiceTiming, SequencerError> {
+        let (new_color, timing) = self.evaluate(now)?;
 
         // Apply brightness to the evaluated color. Full brightness is the common case,
         // so skip the scaling entirely rather than multiplying by unity.
@@ -245,104 +232,81 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
         }
 
         if timing == ServiceTiming::Complete {
-            self.state = SequencerState::Complete;
+            self.playback = Playback::Complete;
         }
 
         Ok(timing)
     }
 
-    /// Peeks at next timing hint without updating LED or advancing state.
+    /// Peeks at the timing hint for `now` without updating LED or advancing state.
     ///
     /// Returns `SequencerError::InvalidState` if not in `Running` state.
     #[inline]
-    pub fn peek_next_timing(&self) -> Result<ServiceTiming, SequencerError> {
-        if self.state != SequencerState::Running {
-            return Err(SequencerError::InvalidState {
-                expected: "Running",
-                actual: self.state,
-            });
-        }
-
-        let sequence = self.sequence.as_ref().unwrap();
-        let start_time = self.start_time.unwrap();
-        let current_time = self.time_source.now();
-        let elapsed_ms = current_time.duration_since(start_time).as_millis();
-
-        // Evaluate timing without updating state
-        let (_color, timing) = sequence.evaluate(elapsed_ms);
+    pub fn peek_next_timing(&self, now: u64) -> Result<ServiceTiming, SequencerError> {
+        let (_color, timing) = self.evaluate(now)?;
         Ok(timing)
     }
 
+    /// Looks up the sequence's color and timing hint at `now`, before brightness.
+    #[inline]
+    fn evaluate(&self, now: u64) -> Result<(Rgb, ServiceTiming), SequencerError> {
+        let Playback::Running { origin } = self.playback else {
+            return Err(self.invalid_state("Running"));
+        };
+        let Some(sequence) = &self.sequence else {
+            return Err(SequencerError::NoSequenceLoaded);
+        };
+
+        Ok(sequence.evaluate(now.wrapping_sub(origin)))
+    }
+
     /// Stops sequence and turns LED off.
+    ///
+    /// Transitions from `Running`, `Paused` or `Complete` to `Loaded` state.
     pub fn stop(&mut self) -> Result<(), SequencerError> {
-        match self.state {
-            SequencerState::Running | SequencerState::Paused | SequencerState::Complete => {
-                self.start_time = None;
-                self.pause_start_time = None;
-                self.state = SequencerState::Loaded;
+        match self.playback {
+            Playback::Running { .. } | Playback::Paused { .. } | Playback::Complete => {
+                self.playback = Playback::Loaded;
 
                 self.led.set_color(BLACK);
                 self.current_color = BLACK;
 
                 Ok(())
             }
-            _ => Err(SequencerError::InvalidState {
-                expected: "Running, Paused, or Complete",
-                actual: self.state,
-            }),
+            _ => Err(self.invalid_state("Running, Paused, or Complete")),
         }
     }
 
-    /// Pauses sequence at current color.
+    /// Pauses sequence at its position at `now`.
     ///
-    /// Timing is compensated on resume - sequence continues from same position.
-    pub fn pause(&mut self) -> Result<(), SequencerError> {
-        if self.state != SequencerState::Running {
-            return Err(SequencerError::InvalidState {
-                expected: "Running",
-                actual: self.state,
-            });
-        }
+    /// The LED keeps its current color, and `resume()` continues from the same position however long the pause lasts.
+    pub fn pause(&mut self, now: u64) -> Result<(), SequencerError> {
+        let Playback::Running { origin } = self.playback else {
+            return Err(self.invalid_state("Running"));
+        };
 
-        self.pause_start_time = Some(self.time_source.now());
-        self.state = SequencerState::Paused;
+        self.playback = Playback::Paused {
+            position: now.wrapping_sub(origin),
+        };
         Ok(())
     }
 
-    /// Resumes paused sequence.
-    ///
-    /// Automatically compensates for the paused duration to maintain timing continuity.
-    pub fn resume(&mut self) -> Result<(), SequencerError> {
-        if self.state != SequencerState::Paused {
-            return Err(SequencerError::InvalidState {
-                expected: "Paused",
-                actual: self.state,
-            });
-        }
+    /// Resumes paused sequence at `now` from the position where it paused.
+    pub fn resume(&mut self, now: u64) -> Result<(), SequencerError> {
+        let Playback::Paused { position } = self.playback else {
+            return Err(self.invalid_state("Paused"));
+        };
 
-        let pause_start = self.pause_start_time.unwrap();
-        let current_time = self.time_source.now();
-        let pause_duration = current_time.duration_since(pause_start);
-
-        // Add the pause duration to start time to compensate for the time spent paused.
-        // This keeps the sequence at the same position it was at when paused.
-        // If checked_add returns None (overflow, e.g., due to very long pause on 32-bit timers),
-        // we fall back to the old start time. This causes the sequence to jump forward but
-        // prevents a crash. This is a graceful degradation on timer overflow.
-        let old_start = self.start_time.unwrap();
-        self.start_time = Some(old_start.checked_add(pause_duration).unwrap_or(old_start));
-
-        self.pause_start_time = None;
-        self.state = SequencerState::Running;
+        self.playback = Playback::Running {
+            origin: now.wrapping_sub(position),
+        };
         Ok(())
     }
 
     /// Clears sequence and turns LED off.
     pub fn clear(&mut self) {
         self.sequence = None;
-        self.start_time = None;
-        self.pause_start_time = None;
-        self.state = SequencerState::Idle;
+        self.playback = Playback::Idle;
 
         self.led.set_color(BLACK);
         self.current_color = BLACK;
@@ -351,7 +315,13 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
     /// Returns current state.
     #[inline]
     pub fn state(&self) -> SequencerState {
-        self.state
+        match self.playback {
+            Playback::Idle => SequencerState::Idle,
+            Playback::Loaded => SequencerState::Loaded,
+            Playback::Running { .. } => SequencerState::Running,
+            Playback::Paused { .. } => SequencerState::Paused,
+            Playback::Complete => SequencerState::Complete,
+        }
     }
 
     /// Returns current color.
@@ -363,13 +333,13 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
     /// Returns true if paused.
     #[inline]
     pub fn is_paused(&self) -> bool {
-        self.state == SequencerState::Paused
+        matches!(self.playback, Playback::Paused { .. })
     }
 
     /// Returns true if running.
     #[inline]
     pub fn is_running(&self) -> bool {
-        self.state == SequencerState::Running
+        matches!(self.playback, Playback::Running { .. })
     }
 
     /// Returns current sequence reference.
@@ -378,12 +348,15 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
         self.sequence.as_ref()
     }
 
-    /// Returns elapsed time since start.
-    pub fn elapsed_time(&self) -> Option<I::Duration> {
-        self.start_time.map(|start| {
-            let now = self.time_source.now();
-            now.duration_since(start)
-        })
+    /// Returns elapsed time in milliseconds at `now`.
+    ///
+    /// When running, returns the time since start, less any time spent paused. When paused, returns the frozen position where playback will resume, whatever `now` is. Returns `None` in any other state.
+    pub fn elapsed_time(&self, now: u64) -> Option<u64> {
+        match self.playback {
+            Playback::Running { origin } => Some(now.wrapping_sub(origin)),
+            Playback::Paused { position } => Some(position),
+            _ => None,
+        }
     }
 
     /// Returns the current color epsilon threshold.
@@ -412,36 +385,18 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
         self.brightness = brightness;
     }
 
-    /// Returns current playback position.
+    /// Returns playback position at `now`.
     ///
-    /// When running, returns the current position. When paused, returns the frozen position
-    /// where the sequence will resume from. Returns `None` if not running/paused or sequence
-    /// is function-based.
+    /// When running, returns the position at `now`. When paused, returns the frozen position where the sequence will resume from. Returns `None` if not running or paused, once the sequence has completed, or if the sequence is function-based.
     #[inline]
-    pub fn current_position(&self) -> Option<Position> {
-        match self.state {
-            SequencerState::Running | SequencerState::Paused => {
-                let sequence = self.sequence.as_ref()?;
-                let start_time = self.start_time?;
+    pub fn current_position(&self, now: u64) -> Option<Position> {
+        let elapsed = self.elapsed_time(now)?;
+        let step_position = self.sequence.as_ref()?.find_step_position(elapsed)?;
 
-                // Use pause_start_time for paused state to get frozen position,
-                // otherwise use current time for running state
-                let reference_time = if self.state == SequencerState::Paused {
-                    self.pause_start_time?
-                } else {
-                    self.time_source.now()
-                };
-
-                let elapsed_ms = reference_time.duration_since(start_time).as_millis();
-
-                let step_position = sequence.find_step_position(elapsed_ms)?;
-                Some(Position {
-                    step_index: step_position.step_index,
-                    loop_number: step_position.current_loop,
-                })
-            }
-            _ => None,
-        }
+        Some(Position {
+            step_index: step_position.step_index,
+            loop_number: step_position.current_loop,
+        })
     }
 
     /// Consumes the sequencer and returns the LED.
@@ -454,5 +409,13 @@ impl<'t, I: TimeInstant, L: RgbLed, T: TimeSource<I>, const N: usize> RgbSequenc
     #[inline]
     pub fn into_parts(self) -> (L, Option<RgbSequence<N>>) {
         (self.led, self.sequence)
+    }
+
+    /// The error for an operation not allowed in the current state.
+    fn invalid_state(&self, expected: &'static str) -> SequencerError {
+        SequencerError::InvalidState {
+            expected,
+            actual: self.state(),
+        }
     }
 }
