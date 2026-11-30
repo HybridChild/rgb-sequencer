@@ -9,7 +9,7 @@ This file provides guidance to Claude Code when working with this repository.
 **Maintenance Philosophy:**
 - **Stability over features** - Avoid unnecessary changes to working code
 - **Lean documentation** - Keep docs concise and professional; eliminate redundancy
-- **Follow established patterns** - See architecture sections below
+- **Follow established patterns** - See [docs/DESIGN.md](docs/DESIGN.md)
 - **Test thoroughly** - All tests must pass, test coverage for new features required
 - **Performance-conscious** - Profile on non-FPU targets, prefer efficiency
 
@@ -24,7 +24,7 @@ This repository maintains **professional, lean documentation**:
 - **No redundancy** - Each concept explained once, in the right place
 - **No verbosity** - Concise language, respect reader's time
 - **No speculation** - Document what exists, not future possibilities
-- **Proper distribution** - README for getting started, code comments for implementation details
+- **Proper distribution** - README for getting started, [docs/FEATURES.md](docs/FEATURES.md) for usage, [docs/DESIGN.md](docs/DESIGN.md) for reasons that span several declarations, code comments for implementation details
 - **No hard-wrapping** - Write each markdown paragraph as one long line and let editors soft-wrap it. Never reflow prose to a fixed column. Hard wrapping produces noisy diffs, since changing one word re-wraps every following line of the paragraph.
 
 **When updating docs:**
@@ -84,38 +84,17 @@ Flash footprint measured with `tools/binary-analyzer`:
 - **Color type**: Always `Rgb` - three `u16` channels, `0..=65535`
 - **Construction**: `Rgb::from_u8(255, 128, 0)` for 8-bit sources, `Rgb::new` for 16-bit. Both are `const`
 - **Hardware conversion**: Convert in `RgbLed::set_color()` to native format; `Rgb::to_u8()` for 8-bit drivers
-- **Interpolation**: Per-channel linear interpolation (perceptually incorrect but fast). Note it operates on gamma-encoded values, matching the previous behaviour - do not introduce gamma conversion
-- **Fixed-point helpers**: `src/fixed.rs` holds `ONE`/`HALF`/`mul_q15`/ `progress_q15`/`lerp_channel`/`scale_channel`/`div_65535`. Keep every intermediate inside a `u32` - a 64-bit divide alone costs ~900 B of `compiler_builtins`
-- **Two scales, not one**: channel values and `scale` factors run to 65535; interpolation and easing factors are Q0.15 and run to 32768. `FULL` is the former. Do not "unify" them - `ONE = 32768` is what keeps a squared easing term inside a `u32`
+- **Interpolation**: Per-channel linear interpolation on the channel values as given. Do not introduce gamma conversion
+- **Fixed-point helpers**: `src/fixed.rs` holds `ONE`/`HALF`/`mul_q15`/ `progress_q15`/`lerp_channel`/`scale_channel`/`div_65535`. Keep every intermediate inside a `u32`
+- **Two scales, not one**: channel values and `scale` factors run to 65535 (`FULL`); interpolation and easing factors are Q0.15 and run to 32768 (`ONE`). Do not unify them
+
+The reasons for these rules are in the Color and Arithmetic sections of [docs/DESIGN.md](docs/DESIGN.md).
 
 ---
 
-## Core Architecture
+## Design
 
-The public shape of the state machine, the builder and the service timing hints is documented in [docs/FEATURES.md](docs/FEATURES.md). What follows is the reasoning behind it, which that guide does not carry.
-
-### State Machine Pattern
-
-`RgbSequencer` moves between `Idle`, `Loaded`, `Running`, `Paused` and `Complete`, and rejects operations that do not apply to the current state with `SequencerError::InvalidState`. State transition methods (`start()`, `resume()`, `restart()`) change state only - the LED is written by `service()`, so several sequencers can be transitioned together and then serviced in one pass.
-
-### Trait-Based Abstraction
-
-`RgbLed`, `TimeSource`, `TimeInstant` and `TimeDuration` are generic parameters rather than trait objects. There are no vtables and no dynamic dispatch, so a `service()` call inlines down to the hardware write.
-
-### Timing Compensation on Pause/Resume
-
-Color is derived from elapsed time rather than accumulated per-frame steps, so pausing has to move the origin rather than remember a position:
-
-```rust
-// On pause: record pause time
-pause_time = time_source.now();
-
-// On resume: adjust start time to skip the paused duration
-let paused_duration = time_source.now().duration_since(pause_time);
-start_time = start_time.checked_add(paused_duration)?;
-```
-
-Animations then continue from where they stopped, and no drift accumulates across pauses.
+[docs/DESIGN.md](docs/DESIGN.md) holds the reasoning behind the crate: the animation mechanism first, then the decisions on sequences, time, the state machine, service timing, hardware abstraction, color, arithmetic and verification. Read it before changing behavior, and keep each reason there rather than restating it in this file. A reason that governs a single declaration belongs in that declaration's rustdoc.
 
 ---
 
@@ -347,7 +326,7 @@ tools/
 **Library Status:** Active development
 
 **For contributions:**
-1. Follow existing architectural patterns (see above)
+1. Follow existing architectural patterns (see [docs/DESIGN.md](docs/DESIGN.md))
 2. Write comprehensive tests for new features
 3. Run `cargo test` to verify all tests pass
 4. Run `cargo fmt` and `cargo clippy` before committing

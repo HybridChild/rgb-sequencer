@@ -96,6 +96,7 @@ loop {
 ## Documentation
 
 - **[FEATURES.md](docs/FEATURES.md)** - Complete feature guide with examples
+- **[DESIGN.md](docs/DESIGN.md)** - How the animation mechanism works, and the reasons behind the design
 
 ## Memory Impact
 
