@@ -1,6 +1,6 @@
 # Sizeof Calculator
 
-Calculates RAM usage for `RgbSequence<D, N>` and `RgbSequencer` instances using `sizeof`.
+Calculates RAM usage for `RgbSequence<N>` and `RgbSequencer<L, N>` instances using `sizeof`.
 
 ```bash
 cd tools/sizeof-calculator
@@ -10,26 +10,16 @@ cat report.md
 
 ## Output
 
-- **Component Sizes:** Individual type sizes (`Rgb`, `TransitionStyle`, `LoopCount`)
-- **Duration/Instant Types:** Sizes for u32, u64, Embassy
-- **Step Sizes:** Memory per step for each duration type
-- **Sequence Tables:** RAM cost by capacity (N=4,8,16,32,64) for each duration type
+- **Component Sizes:** Individual type sizes (`Rgb`, `TransitionStyle`, `LoopCount`, `ServiceTiming`, `SequenceStep`, function pointers)
+- **Sequence Table:** RAM cost by capacity (N=4,8,16,32,64)
 - **Sequencer Tables:** Total RAM including LED implementation overhead
-
-## Duration Type Selection
-
-| Type | Size | Range | Use When |
-|------|------|-------|----------|
-| u32 | 4B | ~49 days | Recommended for most embedded |
-| u64 | 8B | Unlimited | Long-running sequences only |
-| Embassy | 8B | Unlimited | Using Embassy framework |
 
 ## Key Insights
 
 - Sequence overhead is constant; only step storage scales with N
 - LED implementation size directly affects sequencer total
-- Host sizes shown (64-bit); embedded 32-bit slightly smaller (pointers only)
-- Step storage costs identical across architectures
+- Host sizes shown (64-bit); embedded 32-bit targets are smaller wherever a type holds a pointer or `usize`
+- A step is 12 B on every architecture
 
 ## Complementary Tool
 

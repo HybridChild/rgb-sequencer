@@ -10,7 +10,7 @@ cd tools/binary-analyzer
 cat report.md
 ```
 
-This builds a minimal reference binary for multiple ARM Cortex-M targets and generates a comparative size report. Arguments are passed to cargo: `./analyze.sh --features clock64` measures the same binary with a 64-bit clock.
+This builds a minimal reference binary for multiple ARM Cortex-M targets and generates a comparative size report. The script exits non-zero if either binary links a forbidden symbol, which makes it a CI check. Arguments are passed to cargo.
 
 ## What Gets Analyzed
 
@@ -20,7 +20,7 @@ The analysis uses `minimal/` - a bare-bones embedded binary with:
 - **All features exercised**: `start_color`, `landing_color`, finite loop count
 - **All API methods exercised**: `load`, `start`, `service`, `pause`, `resume`, `restart`, `state`, `clear`
 - **A 2-step endless sequence**, serviced so the loop-position path is linked
-- **An opaque clock**: the time source returns a `core::hint::black_box` value, so LTO cannot evaluate the sequences at compile time. Readings are 32-bit milliseconds, or 64-bit with the `clock64` feature
+- **An opaque clock**: each `now` is a `u64` of milliseconds passed through `core::hint::black_box`, so LTO cannot evaluate the sequences at compile time
 - **A zero-size `RgbLed` stub** to isolate library overhead
 - **Multiple targets**: `thumbv6m-none-eabi` (Cortex-M0/M0+) and `thumbv7em-none-eabihf` (Cortex-M4F/M7)
 - **Production optimization**: `opt-level = "z"` with LTO enabled
@@ -57,17 +57,15 @@ The analysis measures **rgb-sequencer's baseline overhead** using minimal stub i
 
 **Your additions** (not measured):
 - `RgbLed` trait implementation: PWM/SPI drivers
-- `TimeSource` trait implementation: Timer integration
+- Reading the clock: your platform's timer or time driver
 - Your sequence data: Additional sequencers and sequences
 
-## Floating Point
+## Forbidden Symbols
 
-Since 0.3.0 all color math is fixed-point integer arithmetic, so **no soft-float routines should appear in either binary**. Seeing `__divsf3`, `__addsf3`, `__mulsf3` or `__aeabi_f*` in the symbol lists means floating point has crept back into the library — treat that as a regression.
+The library links no 64-bit division helper (`__aeabi_uldivmod`, `__aeabi_ldivmod`, `u64_div_rem` and their kin) and no soft-float routine (`__divsf3`, `__addsf3`, `__mulsf3`, `__aeabi_f*` and their kin) on any target. All color math is fixed-point integer arithmetic whose intermediates fit in 32 bits, and the loop position of an endless sequence is a 32-bit long division over the 64-bit clock reading. A 64-bit divide alone costs about 900 B on ARMv6-M, so the analysis fails if one appears.
 
-The two targets are still compared because ARMv6-M lacks instructions ARMv7E-M has (notably hardware divide), so the non-FPU build carries division support routines the other does not.
-
-For reference, dropping `f32` in 0.3.0 took the non-FPU build from 3784 B to 2104 B (-44%) and the FPU build from 1996 B to 1828 B (-8%).
+The two targets are compared because ARMv6-M lacks instructions ARMv7E-M has (notably hardware divide), so the non-FPU build carries 32-bit division support routines the other does not.
 
 To minimize overhead:
 - Keep sequences small — `N` dominates RAM, and the step search is linear
-- Prefer `TransitionStyle::Step` only if you genuinely need no interpolation; it is no longer a meaningful performance lever
+- Choose transition styles for their appearance; they are not a meaningful size or speed lever

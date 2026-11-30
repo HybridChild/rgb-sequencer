@@ -4,65 +4,13 @@
 use cortex_m_rt::entry;
 use panic_halt as _;
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbLed, RgbSequence, RgbSequencer, TimeDuration,
-    TimeInstant, TimeSource, TransitionStyle, WHITE,
+    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbLed, RgbSequence, RgbSequencer, TransitionStyle,
+    WHITE,
 };
 
-// ============================================================================
-// Minimal Time Types
-// ============================================================================
-
-/// Width of a clock reading: 32-bit milliseconds by default, 64-bit with the `clock64` feature
-/// (as Embassy, fugit and the RP2040 timer hand out).
-#[cfg(not(feature = "clock64"))]
-type Ticks = u32;
-#[cfg(feature = "clock64")]
-type Ticks = u64;
-
-/// Minimal millisecond duration
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Millis(Ticks);
-
-impl Millis {
-    const fn new(millis: Ticks) -> Self {
-        Millis(millis)
-    }
-}
-
-impl TimeDuration for Millis {
-    const ZERO: Self = Millis(0);
-
-    fn as_millis(&self) -> u64 {
-        u64::from(self.0)
-    }
-
-    fn from_millis(millis: u64) -> Self {
-        Millis(millis as Ticks)
-    }
-
-    fn saturating_sub(self, other: Self) -> Self {
-        Millis(self.0.saturating_sub(other.0))
-    }
-}
-
-/// Minimal millisecond instant
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Instant(Ticks);
-
-impl TimeInstant for Instant {
-    type Duration = Millis;
-
-    fn duration_since(&self, earlier: Self) -> Self::Duration {
-        Millis(self.0.saturating_sub(earlier.0))
-    }
-
-    fn checked_add(self, duration: Self::Duration) -> Option<Self> {
-        self.0.checked_add(duration.0).map(Instant)
-    }
-
-    fn checked_sub(self, duration: Self::Duration) -> Option<Self> {
-        self.0.checked_sub(duration.0).map(Instant)
-    }
+/// Clock reading in milliseconds, opaque to the optimizer so LTO cannot fold evaluation away.
+fn now() -> u64 {
+    core::hint::black_box(0)
 }
 
 // ============================================================================
@@ -80,26 +28,12 @@ impl RgbLed for MinimalLed {
 }
 
 // ============================================================================
-// Minimal TimeSource Implementation
-// ============================================================================
-
-pub struct MinimalTimeSource;
-
-impl TimeSource<Instant> for MinimalTimeSource {
-    /// Opaque to the optimizer, so LTO cannot fold evaluation away.
-    fn now(&self) -> Instant {
-        Instant(core::hint::black_box(0))
-    }
-}
-
-// ============================================================================
 // Test Sequence
 // ============================================================================
 
 // This function uses the library to prevent optimizer from removing code
 #[inline(never)]
 fn test_sequence() {
-    let time_source = MinimalTimeSource;
     let led = MinimalLed;
 
     // Single 4-step sequence with all features:
@@ -107,28 +41,28 @@ fn test_sequence() {
     // - start_color (smooth entry from black)
     // - landing_color (smooth exit to black on completion)
     // - Finite loop count
-    let sequence = RgbSequence::<Millis, 4>::builder()
+    let sequence = RgbSequence::<4>::builder()
         .step(
             RED, // Red
-            Millis::new(1000),
+            1000,
             TransitionStyle::Linear,
         )
         .unwrap()
         .step(
             GREEN, // Green
-            Millis::new(1000),
+            1000,
             TransitionStyle::Linear,
         )
         .unwrap()
         .step(
             BLUE, // Blue
-            Millis::new(1000),
+            1000,
             TransitionStyle::Step,
         )
         .unwrap()
         .step(
             WHITE, // White
-            Millis::new(1000),
+            1000,
             TransitionStyle::Step,
         )
         .unwrap()
@@ -139,21 +73,21 @@ fn test_sequence() {
 
     // Exercise all API methods on a single sequencer
     if let Ok(seq) = sequence {
-        let mut sequencer = RgbSequencer::new(led, &time_source);
+        let mut sequencer = RgbSequencer::new(led);
 
         // Load and start
         sequencer.load(seq);
-        let _ = sequencer.start();
+        let _ = sequencer.start(now());
 
         // Service (updates LED)
-        let _ = sequencer.service();
+        let _ = sequencer.service(now());
 
         // Pause and resume
-        let _ = sequencer.pause();
-        let _ = sequencer.resume();
+        let _ = sequencer.pause(now());
+        let _ = sequencer.resume(now());
 
         // Restart
-        let _ = sequencer.restart();
+        let _ = sequencer.restart(now());
 
         // Query state
         let _ = sequencer.state();
@@ -165,19 +99,19 @@ fn test_sequence() {
     }
 
     // Endless sequence, so the loop-position path is linked
-    let endless = RgbSequence::<Millis, 2>::builder()
-        .step(RED, Millis::new(500), TransitionStyle::EaseInOut)
+    let endless = RgbSequence::<2>::builder()
+        .step(RED, 500, TransitionStyle::EaseInOut)
         .unwrap()
-        .step(BLUE, Millis::new(700), TransitionStyle::Linear)
+        .step(BLUE, 700, TransitionStyle::Linear)
         .unwrap()
         .loop_count(LoopCount::Infinite)
         .build();
 
     if let Ok(seq) = endless {
-        let mut sequencer = RgbSequencer::new(MinimalLed, &time_source);
+        let mut sequencer = RgbSequencer::new(MinimalLed);
         sequencer.load(seq);
-        let _ = sequencer.start();
-        let _ = sequencer.service();
+        let _ = sequencer.start(now());
+        let _ = sequencer.service(now());
         core::hint::black_box(sequencer);
     }
 }

@@ -22,7 +22,7 @@ Measures **absolute CPU cycles** on real ARM Cortex-M hardware to:
 - **Target**: `thumbv8m.main-none-eabihf`
 - **Shows**: A richer instruction set on the same integer code
 
-Since 0.3.0 the library contains no floating point, so neither target exercises an FPU. The pair is a core-and-clock comparison, not an FPU comparison.
+The library contains no floating point, so neither target exercises an FPU. The pair is a core-and-clock comparison, not an FPU comparison.
 
 ## Running Benchmarks
 
@@ -65,17 +65,17 @@ Generated markdown reports include timestamp and toolchain metadata. Results can
 ### What is Measured
 
 The benchmark measures **worst-case performance** for all transition styles by:
-1. Creating a sequence with N steps
-2. Advancing time to **50% through the LAST step**
+1. Creating an endless sequence with N one-second steps, started at `now = 0`
+2. Passing a `now` **50% through the LAST step**
 3. Measuring `service()` execution time in CPU cycles
 
 This reveals the O(N) search cost in `find_step_at_time()`.
 
 ### What the Current Results Show
 
-Capacity dominates. On Cortex-M0+ the whole spread between `Linear` and the most expensive easing curve is about 20 cycles, while raising `N` from 4 to 32 adds about 15,000 — nearly three orders of magnitude apart. Pick a transition style for its appearance and size `N` to the sequence you actually need.
+A call has a fixed cost, and each step the search passes adds a little to it. On Cortex-M0+ a `Step` hold at N=4 costs about 600 cycles and each further step about 11, so N=32 costs about 1.5× N=4. Interpolating rather than holding adds about 150 cycles. The easing curves sit within about 30 cycles of `Linear`.
 
-Run-to-run variation is a few cycles on Cortex-M0+ and up to ~30 on Cortex-M33F, which is wider than the gap between transition styles. Treat differences of that size as noise; only capacity moves the number meaningfully.
+Run-to-run variation on Cortex-M0+ is usually a few cycles and occasionally about 25, which is as wide as the gap between `Linear` and the easing curves. Pick a transition style for its appearance and size `N` to the sequence you actually need.
 
 ## License
 
