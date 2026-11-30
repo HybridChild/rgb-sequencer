@@ -73,9 +73,9 @@ This reveals the O(N) search cost in `find_step_at_time()`.
 
 ### What the Current Results Show
 
-A call has a fixed cost, and each step the search passes adds a little to it. On Cortex-M0+ a `Step` hold at N=4 costs about 600 cycles and each further step about 11, so N=32 costs about 1.5× N=4. Interpolating rather than holding adds about 150 cycles. The easing curves sit within about 30 cycles of `Linear`.
+A call has a fixed cost, and each step the search passes adds a little to it. On Cortex-M0+ a `Step` hold at N=4 costs about 600 cycles and each further step about 11, so N=32 costs about 1.5× N=4. Interpolating rather than holding adds about 150 cycles. The easing curves sit within about 30 cycles of `Linear`. Cortex-M33F shows the same shape at smaller numbers: about 390 cycles at N=4, about 7 per further step, and about 60 for interpolating.
 
-Run-to-run variation on Cortex-M0+ is usually a few cycles and occasionally about 25, which is as wide as the gap between `Linear` and the easing curves. Pick a transition style for its appearance and size `N` to the sequence you actually need.
+Run-to-run variation is usually a few cycles, and occasionally about 25 on Cortex-M0+, which is as wide as the gap between `Linear` and the easing curves. Pick a transition style for its appearance and size `N` to the sequence you actually need.
 
 ## License
 
