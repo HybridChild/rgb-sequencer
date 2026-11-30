@@ -2,7 +2,8 @@
 
 #![allow(dead_code)] // Items used across multiple test files; Rust analyzes per-file
 
-use rgb_sequencer::{Rgb, RgbLed, TimeDuration, TimeInstant, TimeSource};
+use core::num::NonZeroU32;
+use rgb_sequencer::{Rgb, RgbLed, ServiceTiming, TimeDuration, TimeInstant, TimeSource};
 
 // ============================================================================
 // Mock Time Types
@@ -125,6 +126,11 @@ pub use rgb_sequencer::{BLACK, BLUE, GREEN, RED};
 // ============================================================================
 // Test Helper Functions
 // ============================================================================
+
+/// A `ServiceTiming::Delay` of `ms` milliseconds, which must be non-zero.
+pub fn delay(ms: u32) -> ServiceTiming {
+    ServiceTiming::Delay(NonZeroU32::new(ms).expect("a delay is non-zero"))
+}
 
 /// Compare two colors with the default tolerance.
 pub fn colors_equal(a: Rgb, b: Rgb) -> bool {

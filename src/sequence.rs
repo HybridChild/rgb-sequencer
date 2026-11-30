@@ -2,10 +2,16 @@
 
 use crate::BLACK;
 use crate::color::Rgb;
-use crate::fixed::{HALF, ONE, SHIFT, mul_q15, progress_q15};
-use crate::time::TimeDuration;
-use crate::types::{LoopCount, SequenceError, SequenceStep, TransitionStyle};
+use crate::fixed::{HALF, ONE, SHIFT, div_rem, mul_q15, progress_q15, remainder};
+use crate::types::{LoopCount, SequenceError, SequenceStep, ServiceTiming, TransitionStyle};
+use core::num::NonZeroU32;
 use heapless::Vec;
+
+/// Longest loop a sequence may have, in milliseconds.
+///
+/// The loop position is found by [`remainder`], whose running remainder is doubled in a
+/// `u32` and so must stay below 2^31.
+const MAX_LOOP_DURATION_MS: u32 = 1 << 31;
 
 /// Applies easing curve to linear progress, both as Q0.15 fractions (`0..=ONE`).
 ///
@@ -41,53 +47,69 @@ const fn apply_easing(t: u16, transition: TransitionStyle) -> u16 {
 
 /// Position within a sequence.
 #[derive(Debug, Clone, Copy)]
-pub struct StepPosition<D: TimeDuration> {
+pub struct StepPosition {
     /// Current step index.
     pub step_index: usize,
-    /// Elapsed time in current step.
-    pub time_in_step: D,
-    /// Time remaining until step ends.
-    pub time_until_step_end: D,
+    /// Milliseconds elapsed in the current step.
+    pub time_in_step_ms: u32,
+    /// Milliseconds remaining until the current step ends.
+    pub time_until_step_end_ms: u32,
     /// Whether sequence is complete.
     pub is_complete: bool,
-    /// Current loop iteration.
+    /// Current loop iteration, saturating at `u32::MAX`.
     pub current_loop: u32,
+}
+
+/// Where an elapsed time falls on a step-based sequence's timeline.
+///
+/// Carries whether playback is on its first loop rather than the loop number, which
+/// costs a division that only [`RgbSequence::find_step_position`] reports.
+enum Lookup {
+    /// Within the step at `step_index`.
+    Step {
+        step_index: usize,
+        time_in_step_ms: u32,
+        time_until_step_end_ms: u32,
+        first_loop: bool,
+    },
+    /// Past the end of the timeline.
+    Complete,
 }
 
 /// An RGB color sequence.
 #[derive(Debug, Clone)]
-pub struct RgbSequence<D: TimeDuration, const N: usize> {
-    steps: Vec<SequenceStep<D>, N>,
+pub struct RgbSequence<const N: usize> {
+    steps: Vec<SequenceStep, N>,
     loop_count: LoopCount,
     start_color: Option<Rgb>,
     landing_color: Option<Rgb>,
-    loop_duration: D,
+    loop_duration_ms: u32,
 
-    color_fn: Option<fn(Rgb, D) -> Rgb>,
-    timing_fn: Option<fn(D) -> Option<D>>,
+    color_fn: Option<fn(Rgb, u64) -> Rgb>,
+    timing_fn: Option<fn(u64) -> ServiceTiming>,
 }
 
-impl<D: TimeDuration, const N: usize> RgbSequence<D, N> {
+impl<const N: usize> RgbSequence<N> {
     /// Creates a new sequence builder for step-based sequences.
-    pub fn builder() -> SequenceBuilder<D, N> {
+    pub fn builder() -> SequenceBuilder<N> {
         SequenceBuilder::new()
     }
 
     /// Creates a function-based sequence for algorithmic animations.
     ///
-    /// The `color_fn` receives base color and elapsed time, returning the current color.
-    /// The `timing_fn` returns next service delay (`Some(D::ZERO)` for continuous updates,
-    /// `Some(delay)` to wait, `None` when complete).
+    /// The `color_fn` receives the base color and the elapsed milliseconds, returning the
+    /// current color. The `timing_fn` receives the elapsed milliseconds and returns when
+    /// to service next, which reaches the caller of `service()` unchanged.
     pub fn from_function(
         base_color: Rgb,
-        color_fn: fn(Rgb, D) -> Rgb,
-        timing_fn: fn(D) -> Option<D>,
+        color_fn: fn(Rgb, u64) -> Rgb,
+        timing_fn: fn(u64) -> ServiceTiming,
     ) -> Self {
         Self {
             steps: Vec::new(),
             loop_count: LoopCount::Finite(1),
             landing_color: None,
-            loop_duration: D::ZERO,
+            loop_duration_ms: 0,
             start_color: Some(base_color),
             color_fn: Some(color_fn),
             timing_fn: Some(timing_fn),
@@ -99,241 +121,219 @@ impl<D: TimeDuration, const N: usize> RgbSequence<D, N> {
     /// Returns `SequenceError::CapacityExceeded` if `N < 1`.
     pub fn solid(color: Rgb) -> Result<Self, SequenceError> {
         Self::builder()
-            .step(color, D::ZERO, TransitionStyle::Step)?
+            .step(color, 0, TransitionStyle::Step)?
             .build()
     }
 
-    /// Evaluates color and next service time at elapsed time.
+    /// Evaluates color and next service time at `elapsed_ms` milliseconds.
     ///
-    /// Returns `(color, timing)` where timing is `Some(D::ZERO)` for continuous animation,
-    /// `Some(delay)` for static hold, or `None` when sequence completes.
+    /// Returns `(color, timing)`, where timing is [`ServiceTiming::Continuous`] while the
+    /// color is changing, [`ServiceTiming::Delay`] while it holds, and
+    /// [`ServiceTiming::Complete`] once the sequence has finished.
     #[inline]
-    pub fn evaluate(&self, elapsed: D) -> (Rgb, Option<D>) {
-        // Use custom functions if present
+    pub fn evaluate(&self, elapsed_ms: u64) -> (Rgb, ServiceTiming) {
         if let (Some(color_fn), Some(timing_fn)) = (self.color_fn, self.timing_fn) {
             let base = self.start_color.unwrap_or(BLACK);
-            return (color_fn(base, elapsed), timing_fn(elapsed));
+            return (color_fn(base, elapsed_ms), timing_fn(elapsed_ms));
         }
 
-        // Step-based evaluation - calculate position once
-        if let Some(position) = self.find_step_position(elapsed) {
-            let color = self.color_at_position(&position);
-            let timing = self.next_service_time_from_position(&position);
-            (color, timing)
-        } else {
-            // Empty sequence fallback (shouldn't happen after validation)
-            (BLACK, None)
+        // Validation rejects empty step-based sequences, so this is never taken.
+        if self.steps.is_empty() {
+            return (BLACK, ServiceTiming::Complete);
+        }
+
+        match self.lookup(elapsed_ms) {
+            Lookup::Complete => (self.final_color(), ServiceTiming::Complete),
+            Lookup::Step {
+                step_index,
+                time_in_step_ms,
+                time_until_step_end_ms,
+                first_loop,
+            } => {
+                let step = &self.steps[step_index];
+                match step.transition {
+                    // A zero-length sequence holds for no time at all, so it asks to be
+                    // serviced again at once.
+                    TransitionStyle::Step => (
+                        step.color,
+                        NonZeroU32::new(time_until_step_end_ms)
+                            .map_or(ServiceTiming::Continuous, ServiceTiming::Delay),
+                    ),
+                    TransitionStyle::Linear
+                    | TransitionStyle::EaseIn
+                    | TransitionStyle::EaseOut
+                    | TransitionStyle::EaseInOut => (
+                        self.interpolate_color(step_index, time_in_step_ms, first_loop),
+                        ServiceTiming::Continuous,
+                    ),
+                }
+            }
         }
     }
 
-    /// Returns true if step-based finite sequence has completed all loops.
+    /// Returns true if a step-based sequence has finished at `elapsed_ms`.
+    ///
+    /// A sequence with no length completes as soon as any time has passed, whatever its
+    /// loop count. A finite one completes at `loop × count`, which is below 2^63 because
+    /// `build()` caps the loop at 2^31 ms.
     #[inline]
-    fn is_complete_step_based(&self, elapsed: D) -> bool {
+    fn is_complete_step_based(&self, elapsed_ms: u64) -> bool {
+        if self.loop_duration_ms == 0 {
+            return elapsed_ms > 0;
+        }
+
         match self.loop_count {
-            LoopCount::Finite(count) => {
-                let loop_millis = self.loop_duration.as_millis();
-                if loop_millis == 0 {
-                    elapsed.as_millis() > 0
-                } else {
-                    let total_duration = loop_millis * (count as u64);
-                    elapsed.as_millis() >= total_duration
-                }
-            }
+            LoopCount::Finite(count) => elapsed_ms >= self.loop_duration_ms as u64 * count as u64,
             LoopCount::Infinite => false,
         }
     }
 
-    /// Creates position for zero-duration sequences.
+    /// Finds where `elapsed_ms` falls on a non-empty step-based sequence's timeline.
     #[inline]
-    fn handle_zero_duration_sequence(&self, elapsed: D) -> StepPosition<D> {
-        let is_complete = elapsed.as_millis() > 0;
-        let step_index = if is_complete { self.steps.len() - 1 } else { 0 };
-
-        StepPosition {
-            step_index,
-            time_in_step: D::ZERO,
-            time_until_step_end: D::ZERO,
-            is_complete,
-            current_loop: 0,
+    fn lookup(&self, elapsed_ms: u64) -> Lookup {
+        if self.is_complete_step_based(elapsed_ms) {
+            return Lookup::Complete;
         }
+
+        if self.loop_duration_ms == 0 {
+            // Not complete, so no time has passed: the first step is showing.
+            return Lookup::Step {
+                step_index: 0,
+                time_in_step_ms: 0,
+                time_until_step_end_ms: 0,
+                first_loop: true,
+            };
+        }
+
+        let time_in_loop_ms = remainder(elapsed_ms, self.loop_duration_ms);
+        let first_loop = elapsed_ms < self.loop_duration_ms as u64;
+        self.find_step_at_time(time_in_loop_ms, first_loop)
     }
 
-    /// Creates position representing sequence completion.
+    /// Finds the step covering `time_in_loop_ms`, which must be less than the loop duration.
     #[inline]
-    fn create_complete_position(&self) -> StepPosition<D> {
-        let last_index = self.steps.len() - 1;
-        let loop_count = match self.loop_count {
-            LoopCount::Finite(count) => count,
-            LoopCount::Infinite => 0,
-        };
+    fn find_step_at_time(&self, time_in_loop_ms: u32, first_loop: bool) -> Lookup {
+        // Step ends never exceed the loop duration, which `build()` caps at 2^31 ms.
+        let mut step_start_ms = 0u32;
 
-        StepPosition {
-            step_index: last_index,
-            time_in_step: self.steps[last_index].duration,
-            time_until_step_end: D::ZERO,
-            is_complete: true,
-            current_loop: loop_count.saturating_sub(1),
-        }
-    }
+        for (step_index, step) in self.steps.iter().enumerate() {
+            let step_end_ms = step_start_ms + step.duration_ms;
 
-    /// Finds the step position at a specific time within a loop.
-    #[inline]
-    fn find_step_at_time(&self, time_in_loop: D, current_loop: u32) -> StepPosition<D> {
-        let mut accumulated_time = D::ZERO;
-
-        for (step_idx, step) in self.steps.iter().enumerate() {
-            let step_end_time =
-                D::from_millis(accumulated_time.as_millis() + step.duration.as_millis());
-
-            if time_in_loop.as_millis() < step_end_time.as_millis() {
-                let time_in_step =
-                    D::from_millis(time_in_loop.as_millis() - accumulated_time.as_millis());
-                let time_until_end = step_end_time.saturating_sub(time_in_loop);
-
-                return StepPosition {
-                    step_index: step_idx,
-                    time_in_step,
-                    time_until_step_end: time_until_end,
-                    is_complete: false,
-                    current_loop,
+            if time_in_loop_ms < step_end_ms {
+                return Lookup::Step {
+                    step_index,
+                    time_in_step_ms: time_in_loop_ms - step_start_ms,
+                    time_until_step_end_ms: step_end_ms - time_in_loop_ms,
+                    first_loop,
                 };
             }
 
-            accumulated_time = step_end_time;
+            step_start_ms = step_end_ms;
         }
 
         let last_index = self.steps.len() - 1;
-        StepPosition {
+        Lookup::Step {
             step_index: last_index,
-            time_in_step: self.steps[last_index].duration,
-            time_until_step_end: D::ZERO,
-            is_complete: false,
-            current_loop,
+            time_in_step_ms: self.steps[last_index].duration_ms,
+            time_until_step_end_ms: 0,
+            first_loop,
         }
     }
 
-    /// Interpolates color at current position with easing applied.
+    /// Returns the color shown once the sequence is complete.
+    #[inline]
+    fn final_color(&self) -> Rgb {
+        self.landing_color
+            .unwrap_or(self.steps.last().unwrap().color)
+    }
+
+    /// Interpolates color within an interpolating step, with easing applied.
     ///
     /// Interpolates each channel directly for computational efficiency (3 multiplies +
     /// 3 adds, all 32-bit integer). While not perceptually uniform (e.g., red→green may
     /// appear darker at midpoint), this avoids expensive gamma correction or LAB color
     /// space conversions, keeping it cheap even on cores without an FPU.
     #[inline]
-    fn interpolate_color(&self, position: &StepPosition<D>, step: &SequenceStep<D>) -> Rgb {
-        // Determine if this transition should use start_color for first step of first loop
-        let use_start_color = position.step_index == 0
-            && position.current_loop == 0
-            && self.start_color.is_some()
-            && matches!(
-                step.transition,
-                TransitionStyle::Linear
-                    | TransitionStyle::EaseIn
-                    | TransitionStyle::EaseOut
-                    | TransitionStyle::EaseInOut
-            );
+    fn interpolate_color(&self, step_index: usize, time_in_step_ms: u32, first_loop: bool) -> Rgb {
+        let step = &self.steps[step_index];
 
-        let previous_color = if use_start_color {
-            self.start_color.unwrap()
-        } else if position.step_index == 0 {
-            self.steps.last().unwrap().color
-        } else {
-            self.steps[position.step_index - 1].color
+        // Step 0 fades in from the start color on the first loop, if there is one, and
+        // from the last step's color otherwise.
+        let previous_color = match (step_index, self.start_color) {
+            (0, Some(start_color)) if first_loop => start_color,
+            (0, _) => self.steps.last().unwrap().color,
+            _ => self.steps[step_index - 1].color,
         };
 
-        let duration_millis = step.duration.as_millis();
-        if duration_millis == 0 {
-            return step.color;
-        }
-
-        let time_millis = position.time_in_step.as_millis();
-        let progress = progress_q15(time_millis, duration_millis);
-
-        // Apply easing function
+        let progress = progress_q15(time_in_step_ms, step.duration_ms);
         let eased = apply_easing(progress, step.transition);
 
         previous_color.lerp(step.color, eased)
     }
 
-    /// Returns the current position within the sequence at the given elapsed time.
+    /// Returns the current position within the sequence at `elapsed_ms` milliseconds.
     ///
     /// Includes step index, loop number, and timing information within the current step.
     /// Returns `None` if the sequence is empty or function-based.
-    pub fn find_step_position(&self, elapsed: D) -> Option<StepPosition<D>> {
-        if self.steps.is_empty() {
-            return None;
-        }
+    pub fn find_step_position(&self, elapsed_ms: u64) -> Option<StepPosition> {
+        let last_index = self.steps.len().checked_sub(1)?;
 
-        let loop_millis = self.loop_duration.as_millis();
+        let position = match self.lookup(elapsed_ms) {
+            Lookup::Complete => {
+                let current_loop = match self.loop_count {
+                    LoopCount::Finite(count) if self.loop_duration_ms != 0 => {
+                        count.saturating_sub(1)
+                    }
+                    _ => 0,
+                };
 
-        if loop_millis == 0 {
-            return Some(self.handle_zero_duration_sequence(elapsed));
-        }
+                StepPosition {
+                    step_index: last_index,
+                    time_in_step_ms: self.steps[last_index].duration_ms,
+                    time_until_step_end_ms: 0,
+                    is_complete: true,
+                    current_loop,
+                }
+            }
+            Lookup::Step {
+                step_index,
+                time_in_step_ms,
+                time_until_step_end_ms,
+                ..
+            } => {
+                let current_loop = if self.loop_duration_ms == 0 {
+                    0
+                } else {
+                    div_rem(elapsed_ms, self.loop_duration_ms).0
+                };
 
-        if self.is_complete_step_based(elapsed) {
-            return Some(self.create_complete_position());
-        }
+                StepPosition {
+                    step_index,
+                    time_in_step_ms,
+                    time_until_step_end_ms,
+                    is_complete: false,
+                    current_loop,
+                }
+            }
+        };
 
-        let elapsed_millis = elapsed.as_millis();
-        // Use modulo for O(1) loop position calculation without tracking iteration state
-        let current_loop = (elapsed_millis / loop_millis) as u32;
-        let time_in_loop = D::from_millis(elapsed_millis % loop_millis);
-
-        Some(self.find_step_at_time(time_in_loop, current_loop))
+        Some(position)
     }
 
-    /// Returns the color at the given position.
+    /// Returns true if sequence has completed at `elapsed_ms` milliseconds.
     #[inline]
-    fn color_at_position(&self, position: &StepPosition<D>) -> Rgb {
-        if position.is_complete {
-            return self
-                .landing_color
-                .unwrap_or(self.steps.last().unwrap().color);
-        }
-
-        let step = &self.steps[position.step_index];
-
-        match step.transition {
-            TransitionStyle::Step => step.color,
-            TransitionStyle::Linear
-            | TransitionStyle::EaseIn
-            | TransitionStyle::EaseOut
-            | TransitionStyle::EaseInOut => self.interpolate_color(position, step),
-        }
-    }
-
-    /// Returns next service delay based on position and transition type.
-    #[inline]
-    fn next_service_time_from_position(&self, position: &StepPosition<D>) -> Option<D> {
-        if position.is_complete {
-            return None;
-        }
-
-        let step = &self.steps[position.step_index];
-        match step.transition {
-            // Interpolating transitions need continuous updates
-            TransitionStyle::Linear
-            | TransitionStyle::EaseIn
-            | TransitionStyle::EaseOut
-            | TransitionStyle::EaseInOut => Some(D::ZERO),
-            // Step transition can wait until the end
-            TransitionStyle::Step => Some(position.time_until_step_end),
-        }
-    }
-
-    /// Returns true if sequence has completed.
-    #[inline]
-    pub fn has_completed(&self, elapsed: D) -> bool {
+    pub fn has_completed(&self, elapsed_ms: u64) -> bool {
         if let Some(timing_fn) = self.timing_fn {
-            timing_fn(elapsed).is_none()
+            timing_fn(elapsed_ms) == ServiceTiming::Complete
         } else {
-            self.is_complete_step_based(elapsed)
+            self.is_complete_step_based(elapsed_ms)
         }
     }
 
-    /// Returns loop duration.
+    /// Returns loop duration in milliseconds.
     #[inline]
-    pub fn loop_duration(&self) -> D {
-        self.loop_duration
+    pub fn loop_duration_ms(&self) -> u32 {
+        self.loop_duration_ms
     }
 
     /// Returns step count.
@@ -362,7 +362,7 @@ impl<D: TimeDuration, const N: usize> RgbSequence<D, N> {
 
     /// Returns step at index.
     #[inline]
-    pub fn get_step(&self, index: usize) -> Option<&SequenceStep<D>> {
+    pub fn get_step(&self, index: usize) -> Option<&SequenceStep> {
         self.steps.get(index)
     }
 
@@ -375,14 +375,14 @@ impl<D: TimeDuration, const N: usize> RgbSequence<D, N> {
 
 /// Builder for RGB sequences.
 #[derive(Debug)]
-pub struct SequenceBuilder<D: TimeDuration, const N: usize> {
-    steps: Vec<SequenceStep<D>, N>,
+pub struct SequenceBuilder<const N: usize> {
+    steps: Vec<SequenceStep, N>,
     loop_count: LoopCount,
     landing_color: Option<Rgb>,
     start_color: Option<Rgb>,
 }
 
-impl<D: TimeDuration, const N: usize> SequenceBuilder<D, N> {
+impl<const N: usize> SequenceBuilder<N> {
     /// Creates a new sequence builder.
     pub fn new() -> Self {
         Self {
@@ -393,17 +393,17 @@ impl<D: TimeDuration, const N: usize> SequenceBuilder<D, N> {
         }
     }
 
-    /// Adds a step to the sequence.
+    /// Adds a step lasting `duration_ms` milliseconds to the sequence.
     ///
-    /// Panics if capacity `N` is exceeded.
+    /// Returns `SequenceError::CapacityExceeded` once `N` steps have been added.
     pub fn step(
         mut self,
         color: Rgb,
-        duration: D,
+        duration_ms: u32,
         transition: TransitionStyle,
     ) -> Result<Self, SequenceError> {
         self.steps
-            .push(SequenceStep::new(color, duration, transition))
+            .push(SequenceStep::new(color, duration_ms, transition))
             .map_err(|_| SequenceError::CapacityExceeded)?;
         Ok(self)
     }
@@ -433,13 +433,14 @@ impl<D: TimeDuration, const N: usize> SequenceBuilder<D, N> {
     /// - Has zero-duration steps with TransitionStyle != Step
     /// - Has start_color and first step is Step transition
     /// - Has landing_color with infinite loop
-    pub fn build(self) -> Result<RgbSequence<D, N>, SequenceError> {
+    /// - Step durations add up to more than 2^31 ms
+    pub fn build(self) -> Result<RgbSequence<N>, SequenceError> {
         if self.steps.is_empty() {
             return Err(SequenceError::EmptySequence);
         }
 
         for step in &self.steps {
-            if step.duration.as_millis() == 0
+            if step.duration_ms == 0
                 && matches!(
                     step.transition,
                     TransitionStyle::Linear
@@ -465,15 +466,21 @@ impl<D: TimeDuration, const N: usize> SequenceBuilder<D, N> {
             return Err(SequenceError::LandingColorWithInfiniteLoop);
         }
 
-        // Calculate and cache loop duration here to avoid repeated calculation during operation
-        let total_millis: u64 = self.steps.iter().map(|s| s.duration.as_millis()).sum();
-        let loop_duration = D::from_millis(total_millis);
+        // Cache the loop duration so evaluation never sums the steps. A sum that
+        // overflows a `u32` is past the cap too.
+        let mut loop_duration_ms = 0u32;
+        for step in &self.steps {
+            loop_duration_ms = loop_duration_ms
+                .checked_add(step.duration_ms)
+                .filter(|&total| total <= MAX_LOOP_DURATION_MS)
+                .ok_or(SequenceError::LoopTooLong)?;
+        }
 
         Ok(RgbSequence {
             steps: self.steps,
             loop_count: self.loop_count,
             landing_color: self.landing_color,
-            loop_duration,
+            loop_duration_ms,
             start_color: self.start_color,
             color_fn: None,
             timing_fn: None,
@@ -481,7 +488,7 @@ impl<D: TimeDuration, const N: usize> SequenceBuilder<D, N> {
     }
 }
 
-impl<D: TimeDuration, const N: usize> Default for SequenceBuilder<D, N> {
+impl<const N: usize> Default for SequenceBuilder<N> {
     /// Returns a new default sequence builder.
     fn default() -> Self {
         Self::new()
