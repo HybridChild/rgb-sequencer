@@ -7,7 +7,7 @@
 //! Usage:
 //!   cd tools/sizeof-calculator
 //!   cargo run --release
-//!   cat report.md
+//!   cat ../../reports/sizeof_report.md
 
 use rgb_sequencer::{
     LoopCount, Rgb, RgbLed, RgbSequence, RgbSequencer, SequenceStep, ServiceTiming, TransitionStyle,
@@ -203,7 +203,10 @@ fn write_sequencer_table<L: RgbLed>(f: &mut File, led_name: &str) -> std::io::Re
 }
 
 fn main() -> std::io::Result<()> {
-    let report_path = "report.md";
+    let report_path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../reports/sizeof_report.md"
+    );
 
     // Remove old report if it exists
     let _ = std::fs::remove_file(report_path);

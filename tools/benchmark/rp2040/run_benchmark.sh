@@ -7,7 +7,7 @@ echo "Running RP2040 benchmark..."
 echo "Make sure RP2040 hardware is connected and probe-rs is configured."
 echo ""
 
-OUTPUT_FILE="../rp2040_benchmarks.md"
+OUTPUT_FILE="../../../reports/rp2040_benchmarks.md"
 TEMP_FILE=$(mktemp)
 trap "rm -f $TEMP_FILE" EXIT
 

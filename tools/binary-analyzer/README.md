@@ -7,7 +7,7 @@ This directory contains tools for analyzing the memory footprint of the **rgb-se
 ```bash
 cd tools/binary-analyzer
 ./analyze.sh
-cat report.md
+cat ../../reports/binary_report.md
 ```
 
 This builds a minimal reference binary for multiple ARM Cortex-M targets and generates a comparative size report. The script exits non-zero if either binary links a forbidden symbol, which makes it a CI check. Arguments are passed to cargo.
@@ -27,7 +27,7 @@ The analysis uses `minimal/` - a bare-bones embedded binary with:
 
 ## Reading the Report
 
-The generated `report.md` contains:
+The generated `reports/binary_report.md` contains:
 
 1. **Target Comparison Table** - Side-by-side Flash/RAM usage and forbidden-symbol count for Cortex-M0 vs Cortex-M4F
 2. **Per-Target Analysis**:
@@ -50,7 +50,7 @@ The generated `report.md` contains:
 
 The analysis measures **rgb-sequencer's baseline overhead** using minimal stub implementations. Your actual binary will include:
 
-**Measured baseline** (from report.md)
+**Measured baseline** (from `reports/binary_report.md`)
 - Library code (sequencer logic, builder)
 - Integer division support routines
 - Minimal test sequence

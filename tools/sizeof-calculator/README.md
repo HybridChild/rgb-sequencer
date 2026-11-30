@@ -5,7 +5,7 @@ Calculates RAM usage for `RgbSequence<N>` and `RgbSequencer<L, N>` instances usi
 ```bash
 cd tools/sizeof-calculator
 cargo run --release
-cat report.md
+cat ../../reports/sizeof_report.md
 ```
 
 ## Output
