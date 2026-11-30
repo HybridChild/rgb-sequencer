@@ -3,11 +3,17 @@ set -e
 
 # Memory footprint analysis script for rgb-sequencer
 # Builds minimal reference binary for multiple targets and generates a comparative size report
+#
+# Arguments are passed to cargo, e.g. `./analyze.sh --features clock64` for a 64-bit clock
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MINIMAL_DIR="$SCRIPT_DIR/minimal"
 REPORT="$SCRIPT_DIR/report.md"
 BINARY_NAME="minimal"
+CARGO_ARGS=(--release --no-default-features "$@")
+
+# Symbols that must never be linked: 64-bit division helpers and soft-float routines
+FORBIDDEN_SYMBOLS='__aeabi_u?ldivmod|__u?divmoddi4|__u?divdi3|__u?moddi3|[ui]64_div_rem|__aeabi_[fd]|__aeabi_u?[il]2[fd]|__(add|sub|mul|div|neg|pow[a-z]*|cmp|eq|ne|lt|le|gt|ge|unord)[sd]f[0-9]|__(float|fix|extend|trunc)[a-z]*[sd]f'
 
 # Define targets to analyze (space-separated pairs of "target|description")
 TARGETS=(
@@ -34,6 +40,16 @@ fi
 if ! command -v cargo-bloat &> /dev/null; then
     echo "Installing cargo-bloat..."
     cargo install cargo-bloat
+fi
+
+if ! command -v cargo-size &> /dev/null || ! command -v cargo-nm &> /dev/null; then
+    echo "Installing cargo-binutils..."
+    cargo install cargo-binutils
+fi
+
+if ! rustup component list --installed | grep -q "^llvm-tools"; then
+    echo "Installing llvm-tools..."
+    rustup component add llvm-tools
 fi
 
 # Check if all targets are installed
@@ -74,7 +90,7 @@ analyze_target() {
 
     # Build with no default features (baseline)
     echo "  Building..."
-    if ! cargo build --release --target $TARGET --no-default-features > /dev/null 2>&1; then
+    if ! cargo build --target $TARGET "${CARGO_ARGS[@]}" > /dev/null 2>&1; then
         echo "  Error: Build failed for $TARGET"
         return 1
     fi
@@ -91,7 +107,7 @@ analyze_target() {
     echo "  Running size analysis..."
 
     # Get detailed section breakdown using -A format
-    SIZE_DETAIL=$(cargo size --release --target $TARGET --no-default-features -- -A 2>/dev/null) || true
+    SIZE_DETAIL=$(cargo size --target $TARGET "${CARGO_ARGS[@]}" -- -A 2>/dev/null) || true
 
     # Extract individual sections
     TEXT=$(echo "$SIZE_DETAIL" | grep "^\.text" | awk '{print $2}' || echo "0")
@@ -121,6 +137,17 @@ analyze_target() {
     # Calculate total flash: .text + .rodata + .data
     TOTAL_FLASH=$((TEXT + RODATA + DATA))
 
+    # List forbidden symbols
+    echo "  Checking for forbidden symbols..."
+    cargo nm --target $TARGET "${CARGO_ARGS[@]}" -- --defined-only --demangle 2>/dev/null \
+        | awk '{ $1 = ""; $2 = ""; sub(/^  /, ""); print }' \
+        | grep -E "$FORBIDDEN_SYMBOLS" | sort -u > "$TMP_DIR/${TARGET}.forbidden" || true
+    FORBIDDEN=$(wc -l < "$TMP_DIR/${TARGET}.forbidden" | tr -d ' ')
+    if [ "$FORBIDDEN" != "0" ]; then
+        printf "  ${YELLOW}Forbidden symbols linked:${NC}\n"
+        sed 's/^/    /' "$TMP_DIR/${TARGET}.forbidden"
+    fi
+
     # Store results in file
     cat > "$RESULT_FILE" <<EOF
 TEXT=$TEXT
@@ -128,16 +155,17 @@ RODATA=$RODATA
 DATA=$DATA
 BSS=$BSS
 TOTAL_FLASH=$TOTAL_FLASH
+FORBIDDEN=$FORBIDDEN
 EOF
 
     # Get Berkeley format size output
-    cargo size --release --target $TARGET --no-default-features > "$TMP_DIR/${TARGET}.size.berkeley" 2>&1 || true
+    cargo size --target $TARGET "${CARGO_ARGS[@]}" > "$TMP_DIR/${TARGET}.size.berkeley" 2>&1 || true
 
     # Get detailed size output
-    cargo size --release --target $TARGET --no-default-features -- -A > "$TMP_DIR/${TARGET}.size.detail" 2>&1 || true
+    cargo size --target $TARGET "${CARGO_ARGS[@]}" -- -A > "$TMP_DIR/${TARGET}.size.detail" 2>&1 || true
 
     # Get bloat output
-    cargo bloat --release --target $TARGET --no-default-features -n 20 -w > "$TMP_DIR/${TARGET}.bloat" 2>&1 || echo "Symbol analysis not available (binary may be stripped)" > "$TMP_DIR/${TARGET}.bloat"
+    cargo bloat --target $TARGET "${CARGO_ARGS[@]}" -n 20 -w > "$TMP_DIR/${TARGET}.bloat" 2>&1 || echo "Symbol analysis not available (binary may be stripped)" > "$TMP_DIR/${TARGET}.bloat"
 
     echo "  ✓ Complete"
 }
@@ -158,6 +186,7 @@ cat > "$REPORT" <<EOF
 
 **Generated:** $(date)  
 **Optimization:** \`opt-level = "z"\`, LTO enabled
+**Cargo arguments:** \`${CARGO_ARGS[*]}\`
 
 This analysis uses a minimal reference binary to measure the baseline overhead of rgb-sequencer across different ARM Cortex-M targets.
 
@@ -166,8 +195,8 @@ This analysis uses a minimal reference binary to measure the baseline overhead o
 EOF
 
 # Add comparison table
-echo "| Target | Architecture | .text | .rodata | .data | .bss | Total Flash |" >> "$REPORT"
-echo "|--------|--------------|-------|---------|-------|------|-------------|" >> "$REPORT"
+echo "| Target | Architecture | .text | .rodata | .data | .bss | Total Flash | Forbidden symbols |" >> "$REPORT"
+echo "|--------|--------------|-------|---------|-------|------|-------------|-------------------|" >> "$REPORT"
 
 for TARGET_PAIR in "${TARGETS[@]}"; do
     TARGET="${TARGET_PAIR%%|*}"
@@ -176,7 +205,7 @@ for TARGET_PAIR in "${TARGETS[@]}"; do
     # Load results
     source "$TMP_DIR/${TARGET}.result"
 
-    echo "| \`$TARGET\` | $DESCRIPTION | ${TEXT}B | ${RODATA}B | ${DATA}B | ${BSS}B | **${TOTAL_FLASH}B** |" >> "$REPORT"
+    echo "| \`$TARGET\` | $DESCRIPTION | ${TEXT}B | ${RODATA}B | ${DATA}B | ${BSS}B | **${TOTAL_FLASH}B** | ${FORBIDDEN} |" >> "$REPORT"
 done
 
 cat >> "$REPORT" <<EOF
@@ -211,6 +240,20 @@ EOF
     cat >> "$REPORT" <<EOF
 \`\`\`
 
+### Forbidden Symbols
+
+\`\`\`
+EOF
+
+    if [ -s "$TMP_DIR/${TARGET}.forbidden" ]; then
+        cat "$TMP_DIR/${TARGET}.forbidden" >> "$REPORT"
+    else
+        echo "none" >> "$REPORT"
+    fi
+
+    cat >> "$REPORT" <<EOF
+\`\`\`
+
 ### Top 20 Largest Symbols
 
 \`\`\`
@@ -235,13 +278,15 @@ cat >> "$REPORT" <<EOF
 
 ### Test Scenario
 
-Single 4-step sequence (Red → Green → Blue → White) with:
+A 4-step finite sequence (Red → Green → Blue → White) with:
 - Linear and Step transitions
 - \`start_color\` and \`landing_color\`
 - Finite loop count (3 iterations)
 - All API methods exercised: load, start, service, pause, resume, restart, state, clear
 
-Trait implementations are minimal stubs (zero-size) to isolate library overhead.
+A 2-step endless sequence (EaseInOut and Linear), started and serviced, so the loop-position path is linked.
+
+The LED is a zero-size stub. The clock returns a \`core::hint::black_box\` value, so the optimizer cannot evaluate the sequences at compile time. Its readings are 32-bit milliseconds, or 64-bit with \`--features clock64\`.
 
 ### Binary Sections
 
@@ -255,13 +300,9 @@ Trait implementations are minimal stubs (zero-size) to isolate library overhead.
 
 ### Understanding Symbol Analysis
 
-**compiler_builtins symbols** are support routines the compiler emits for operations the
-target has no instruction for. Expect integer helpers such as \`u32_div_rem\` and
-\`memcpy\`; ARMv6-M carries more of them than ARMv7E-M because it lacks a hardware divide.
+**compiler_builtins symbols** are support routines the compiler emits for operations the target has no instruction for. Expect integer helpers such as \`u32_div_rem\` and \`memcpy\`; ARMv6-M carries more of them than ARMv7E-M because it lacks a hardware divide.
 
-Soft-float routines (\`__divsf3\`, \`__addsf3\`, \`__mulsf3\`, \`__aeabi_f*\`) should **not**
-appear at all — all color math is fixed-point integer arithmetic. If they show up,
-floating point has crept back into the library.
+**Forbidden symbols** are the 64-bit division helpers (\`__aeabi_uldivmod\`, \`__aeabi_ldivmod\`, \`u64_div_rem\` and their kin) and soft-float routines (\`__divsf3\`, \`__addsf3\`, \`__aeabi_f*\` and their kin). All color math is fixed-point integer arithmetic that fits in 32 bits, so any symbol listed here is a cost the library should not impose.
 
 **rgb_sequencer crate symbols** - Library code:
 - \`RgbSequencer::service\` - Main sequencer logic

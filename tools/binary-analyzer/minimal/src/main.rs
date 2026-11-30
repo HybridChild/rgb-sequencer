@@ -12,49 +12,56 @@ use rgb_sequencer::{
 // Minimal Time Types
 // ============================================================================
 
-/// Minimal 32-bit millisecond duration
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Duration32(u32);
+/// Width of a clock reading: 32-bit milliseconds by default, 64-bit with the `clock64` feature
+/// (as Embassy, fugit and the RP2040 timer hand out).
+#[cfg(not(feature = "clock64"))]
+type Ticks = u32;
+#[cfg(feature = "clock64")]
+type Ticks = u64;
 
-impl Duration32 {
-    const fn new(millis: u32) -> Self {
-        Duration32(millis)
+/// Minimal millisecond duration
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Millis(Ticks);
+
+impl Millis {
+    const fn new(millis: Ticks) -> Self {
+        Millis(millis)
     }
 }
 
-impl TimeDuration for Duration32 {
-    const ZERO: Self = Duration32(0);
+impl TimeDuration for Millis {
+    const ZERO: Self = Millis(0);
 
     fn as_millis(&self) -> u64 {
-        self.0 as u64
+        u64::from(self.0)
     }
 
     fn from_millis(millis: u64) -> Self {
-        Duration32(millis as u32)
+        Millis(millis as Ticks)
     }
 
     fn saturating_sub(self, other: Self) -> Self {
-        Duration32(self.0.saturating_sub(other.0))
+        Millis(self.0.saturating_sub(other.0))
     }
 }
 
-/// Minimal 32-bit millisecond instant
+/// Minimal millisecond instant
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Instant32(u32);
+pub struct Instant(Ticks);
 
-impl TimeInstant for Instant32 {
-    type Duration = Duration32;
+impl TimeInstant for Instant {
+    type Duration = Millis;
 
     fn duration_since(&self, earlier: Self) -> Self::Duration {
-        Duration32(self.0.saturating_sub(earlier.0))
+        Millis(self.0.saturating_sub(earlier.0))
     }
 
     fn checked_add(self, duration: Self::Duration) -> Option<Self> {
-        self.0.checked_add(duration.0).map(Instant32)
+        self.0.checked_add(duration.0).map(Instant)
     }
 
     fn checked_sub(self, duration: Self::Duration) -> Option<Self> {
-        self.0.checked_sub(duration.0).map(Instant32)
+        self.0.checked_sub(duration.0).map(Instant)
     }
 }
 
@@ -78,9 +85,10 @@ impl RgbLed for MinimalLed {
 
 pub struct MinimalTimeSource;
 
-impl TimeSource<Instant32> for MinimalTimeSource {
-    fn now(&self) -> Instant32 {
-        Instant32(0)
+impl TimeSource<Instant> for MinimalTimeSource {
+    /// Opaque to the optimizer, so LTO cannot fold evaluation away.
+    fn now(&self) -> Instant {
+        Instant(core::hint::black_box(0))
     }
 }
 
@@ -99,33 +107,33 @@ fn test_sequence() {
     // - start_color (smooth entry from black)
     // - landing_color (smooth exit to black on completion)
     // - Finite loop count
-    let sequence = RgbSequence::<Duration32, 4>::builder()
+    let sequence = RgbSequence::<Millis, 4>::builder()
         .step(
             RED, // Red
-            Duration32::new(1000),
+            Millis::new(1000),
             TransitionStyle::Linear,
         )
         .unwrap()
         .step(
             GREEN, // Green
-            Duration32::new(1000),
+            Millis::new(1000),
             TransitionStyle::Linear,
         )
         .unwrap()
         .step(
             BLUE, // Blue
-            Duration32::new(1000),
+            Millis::new(1000),
             TransitionStyle::Step,
         )
         .unwrap()
         .step(
             WHITE, // White
-            Duration32::new(1000),
+            Millis::new(1000),
             TransitionStyle::Step,
         )
         .unwrap()
-        .start_color(Rgb::new(0, 0, 0)) // Start from black
-        .landing_color(Rgb::new(0, 0, 0)) // End on black
+        .start_color(BLACK) // Start from black
+        .landing_color(BLACK) // End on black
         .loop_count(LoopCount::Finite(3))
         .build();
 
@@ -153,6 +161,23 @@ fn test_sequence() {
         // Clear
         sequencer.clear();
 
+        core::hint::black_box(sequencer);
+    }
+
+    // Endless sequence, so the loop-position path is linked
+    let endless = RgbSequence::<Millis, 2>::builder()
+        .step(RED, Millis::new(500), TransitionStyle::EaseInOut)
+        .unwrap()
+        .step(BLUE, Millis::new(700), TransitionStyle::Linear)
+        .unwrap()
+        .loop_count(LoopCount::Infinite)
+        .build();
+
+    if let Ok(seq) = endless {
+        let mut sequencer = RgbSequencer::new(MinimalLed, &time_source);
+        sequencer.load(seq);
+        let _ = sequencer.start();
+        let _ = sequencer.service();
         core::hint::black_box(sequencer);
     }
 }

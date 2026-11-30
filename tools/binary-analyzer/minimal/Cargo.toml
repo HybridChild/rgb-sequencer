@@ -13,6 +13,7 @@ panic-halt = "1.0.0"
 [features]
 default = []
 defmt = ["rgb-sequencer/defmt"]
+clock64 = []
 
 [profile.release]
 opt-level = "z"     # Optimize for size
