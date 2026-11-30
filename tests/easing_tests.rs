@@ -6,7 +6,6 @@
 
 mod common;
 
-use common::TestInstant;
 use rgb_sequencer::sequence::RgbSequence;
 use rgb_sequencer::types::TransitionStyle;
 use rgb_sequencer::{BLACK, FULL, WHITE};
@@ -271,12 +270,7 @@ fn zero_duration_step_reports_complete_rather_than_dividing() {
 /// Loads a single Step to WHITE, so the color reaching the LED is the brightness
 /// factor's effect on its own - no easing or interpolation in play.
 fn white_at_brightness(
-    sequencer: &mut rgb_sequencer::RgbSequencer<
-        TestInstant,
-        common::MockLed,
-        common::MockTimeSource,
-        4,
-    >,
+    sequencer: &mut rgb_sequencer::RgbSequencer<common::MockLed, 4>,
     brightness: u16,
 ) -> rgb_sequencer::Rgb {
     sequencer.load(
@@ -287,8 +281,8 @@ fn white_at_brightness(
             .unwrap(),
     );
     sequencer.set_brightness(brightness);
-    sequencer.start().unwrap();
-    sequencer.service().unwrap();
+    sequencer.start(0).unwrap();
+    sequencer.service(0).unwrap();
     sequencer.current_color()
 }
 
@@ -299,9 +293,7 @@ fn full_brightness_bypasses_scaling() {
     use rgb_sequencer::{RgbSequencer, SequencerState};
 
     let led = common::MockLed::new();
-    let timer = common::MockTimeSource::new();
-    let mut sequencer =
-        RgbSequencer::<TestInstant, common::MockLed, common::MockTimeSource, 4>::new(led, &timer);
+    let mut sequencer = RgbSequencer::<common::MockLed, 4>::new(led);
 
     assert_eq!(white_at_brightness(&mut sequencer, FULL), WHITE);
     assert_eq!(sequencer.state(), SequencerState::Running);
@@ -314,9 +306,7 @@ fn partial_brightness_scales_exactly() {
     use rgb_sequencer::{Rgb, RgbSequencer};
 
     let led = common::MockLed::new();
-    let timer = common::MockTimeSource::new();
-    let mut sequencer =
-        RgbSequencer::<TestInstant, common::MockLed, common::MockTimeSource, 4>::new(led, &timer);
+    let mut sequencer = RgbSequencer::<common::MockLed, 4>::new(led);
 
     let half = white_at_brightness(&mut sequencer, 32768);
     assert_eq!(half, Rgb::new(32768, 32768, 32768));
