@@ -1,60 +1,9 @@
 use core::hint::black_box;
-use rgb_sequencer::{Rgb, RgbLed, TimeDuration, TimeInstant, TimeSource};
+use rgb_sequencer::{Rgb, RgbLed};
 
 // Benchmark configuration
 pub const WARMUP_ITERATIONS: u32 = 100;
 pub const BENCH_ITERATIONS: u32 = 1000;
-
-/// Duration type using microseconds for precision
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Microseconds(pub u64);
-
-impl TimeDuration for Microseconds {
-    const ZERO: Self = Microseconds(0);
-
-    fn as_millis(&self) -> u64 {
-        self.0 / 1000
-    }
-
-    fn from_millis(millis: u64) -> Self {
-        Microseconds(millis * 1000)
-    }
-
-    fn saturating_sub(self, other: Self) -> Self {
-        Microseconds(self.0.saturating_sub(other.0))
-    }
-}
-
-impl Microseconds {
-    pub const fn from_micros(micros: u64) -> Self {
-        Microseconds(micros)
-    }
-
-    #[allow(dead_code)]
-    pub const fn as_micros(&self) -> u64 {
-        self.0
-    }
-}
-
-/// Instant type
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Instant(u64);
-
-impl TimeInstant for Instant {
-    type Duration = Microseconds;
-
-    fn duration_since(&self, earlier: Self) -> Self::Duration {
-        Microseconds(self.0.saturating_sub(earlier.0))
-    }
-
-    fn checked_add(self, duration: Self::Duration) -> Option<Self> {
-        Some(Instant(self.0.saturating_add(duration.0)))
-    }
-
-    fn checked_sub(self, duration: Self::Duration) -> Option<Self> {
-        self.0.checked_sub(duration.0).map(Instant)
-    }
-}
 
 /// Minimal LED that just accepts colors (no actual hardware)
 pub struct BenchLed {
@@ -72,30 +21,6 @@ impl BenchLed {
 impl RgbLed for BenchLed {
     fn set_color(&mut self, color: Rgb) {
         black_box(self.current_color.set(color));
-    }
-}
-
-/// Benchmark time source
-pub struct BenchTimeSource {
-    current_time: core::cell::Cell<u64>,
-}
-
-impl BenchTimeSource {
-    pub fn new() -> Self {
-        Self {
-            current_time: core::cell::Cell::new(0),
-        }
-    }
-
-    pub fn advance(&self, duration: Microseconds) {
-        let new_time = self.current_time.get() + duration.0;
-        self.current_time.set(new_time);
-    }
-}
-
-impl TimeSource<Instant> for BenchTimeSource {
-    fn now(&self) -> Instant {
-        Instant(self.current_time.get())
     }
 }
 

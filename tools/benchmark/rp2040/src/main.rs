@@ -10,13 +10,12 @@ use rp_pico::hal::{Clock, clocks::init_clocks_and_plls, pac, watchdog::Watchdog}
 use rtt_target::{rprintln, rtt_init_print};
 
 use bench::{
-    BENCH_ITERATIONS, BenchLed, BenchTimeSource, HardwareTimer, Instant, Microseconds, RpTimer,
-    WARMUP_ITERATIONS, cycles_to_micros,
+    BENCH_ITERATIONS, BenchLed, HardwareTimer, RpTimer, WARMUP_ITERATIONS, cycles_to_micros,
 };
 
 use rgb_sequencer::{LoopCount, RgbSequence, RgbSequencer, TransitionStyle};
 
-const STEP_DURATION_MICROS: u64 = 1_000_000;
+const STEP_DURATION_MS: u32 = 1000;
 
 #[entry]
 fn main() -> ! {
@@ -62,40 +61,31 @@ fn main() -> ! {
         timer_freq_hz: u32,
         cpu_freq_hz: u32,
     ) -> u32 {
-        let time_source = BenchTimeSource::new();
         let led = BenchLed::new();
-        let mut sequencer =
-            RgbSequencer::<Instant, BenchLed, BenchTimeSource, N>::new(led, &time_source);
-        let mut builder = RgbSequence::<Microseconds, N>::builder();
+        let mut sequencer = RgbSequencer::<BenchLed, N>::new(led);
+        let mut builder = RgbSequence::<N>::builder();
 
         for i in 0..N {
             // Spread hues evenly around the wheel; u16 spans the full circle.
             let hue = (i as u32 * 65536 / N as u32) as u16;
             let color = rgb_sequencer::colors::hue(hue);
-            builder = builder
-                .step(
-                    color,
-                    Microseconds::from_micros(STEP_DURATION_MICROS),
-                    transition,
-                )
-                .unwrap();
+            builder = builder.step(color, STEP_DURATION_MS, transition).unwrap();
         }
 
         let sequence = builder.loop_count(LoopCount::Infinite).build().unwrap();
-        sequencer.load_and_start(sequence).unwrap();
+        sequencer.load_and_start(sequence, 0).unwrap();
 
-        let last_step_midpoint = Microseconds::from_micros(
-            (((N - 1) as u64) * STEP_DURATION_MICROS) + (STEP_DURATION_MICROS / 2),
-        );
-        time_source.advance(last_step_midpoint);
+        let last_step_midpoint =
+            ((N - 1) as u64) * u64::from(STEP_DURATION_MS) + u64::from(STEP_DURATION_MS / 2);
 
         let mut samples = [0u32; BENCH_ITERATIONS as usize];
         for _ in 0..WARMUP_ITERATIONS {
-            let _ = black_box(sequencer.service());
+            let _ = black_box(sequencer.service(black_box(last_step_midpoint)));
         }
         for sample in &mut samples {
+            let now = black_box(last_step_midpoint);
             let timer = RpTimer::start(timer_freq_hz);
-            let _ = black_box(sequencer.service());
+            let _ = black_box(sequencer.service(now));
             *sample = timer.elapsed_cycles(cpu_freq_hz);
         }
 

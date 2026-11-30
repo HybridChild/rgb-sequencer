@@ -185,3 +185,40 @@ jobs:
       - name: Build example
         working-directory: examples/${{ matrix.example }}
         run: cargo build --release
+
+  benchmarks:
+    name: Benchmark Builds
+    runs-on: ubuntu-latest
+    env:
+      # RUSTFLAGS replaces the rustflags in .cargo/config.toml, so the link script is repeated here
+      RUSTFLAGS: "-D warnings -C link-arg=-Tlink.x"
+    strategy:
+      matrix:
+        include:
+          - chip: rp2040
+            target: thumbv6m-none-eabi
+          - chip: rp2350
+            target: thumbv8m.main-none-eabihf
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo registry
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/registry
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Cache cargo index
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/git
+          key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build benchmark
+        working-directory: tools/benchmark/${{ matrix.chip }}
+        run: cargo build --release

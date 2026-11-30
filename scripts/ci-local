@@ -163,7 +163,22 @@ else
 fi
 echo ""
 
-# 8. Binary analyzer
+# 8. Build benchmarks
+for BENCH in "rp2040|thumbv6m-none-eabi" "rp2350|thumbv8m.main-none-eabihf"; do
+    CHIP="${BENCH%%|*}"
+    TARGET="${BENCH#*|}"
+    print_step "Building benchmark: $CHIP..."
+    if rustup target list --installed | grep -q "$TARGET"; then
+        (cd "tools/benchmark/$CHIP" && cargo build --release)
+        print_success "$CHIP benchmark built"
+    else
+        print_warning "$TARGET target not installed, skipping"
+        echo "    Install with: rustup target add $TARGET"
+    fi
+    echo ""
+done
+
+# 9. Binary analyzer
 print_step "Running binary analyzer..."
 if [ -f "tools/binary-analyzer/analyze.sh" ]; then
     (cd tools/binary-analyzer && ./analyze.sh)
@@ -173,7 +188,7 @@ else
 fi
 echo ""
 
-# 9. Git status check
+# 10. Git status check
 print_step "Checking git status..."
 if [ -n "$(git status --porcelain)" ]; then
     print_warning "There are uncommitted changes:"

@@ -2,9 +2,10 @@
 set -e
 
 # Memory footprint analysis script for rgb-sequencer
-# Builds minimal reference binary for multiple targets and generates a comparative size report
+# Builds minimal reference binary for multiple targets and generates a comparative size report.
+# Exits non-zero if any target links a forbidden symbol.
 #
-# Arguments are passed to cargo, e.g. `./analyze.sh --features clock64` for a 64-bit clock
+# Arguments are passed to cargo.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MINIMAL_DIR="$SCRIPT_DIR/minimal"
@@ -24,7 +25,7 @@ TARGETS=(
 # Color output
 GREEN='\033[0;32m'
 BLUE='\033[0;34m'
-YELLOW='\033[0;33m'
+RED='\033[0;31m'
 NC='\033[0m' # No Color
 
 printf "${BLUE}=== rgb-sequencer Memory Footprint Analysis ===${NC}\n"
@@ -144,7 +145,7 @@ analyze_target() {
         | grep -E "$FORBIDDEN_SYMBOLS" | sort -u > "$TMP_DIR/${TARGET}.forbidden" || true
     FORBIDDEN=$(wc -l < "$TMP_DIR/${TARGET}.forbidden" | tr -d ' ')
     if [ "$FORBIDDEN" != "0" ]; then
-        printf "  ${YELLOW}Forbidden symbols linked:${NC}\n"
+        printf "  ${RED}Forbidden symbols linked:${NC}\n"
         sed 's/^/    /' "$TMP_DIR/${TARGET}.forbidden"
     fi
 
@@ -286,7 +287,7 @@ A 4-step finite sequence (Red → Green → Blue → White) with:
 
 A 2-step endless sequence (EaseInOut and Linear), started and serviced, so the loop-position path is linked.
 
-The LED is a zero-size stub. The clock returns a \`core::hint::black_box\` value, so the optimizer cannot evaluate the sequences at compile time. Its readings are 32-bit milliseconds, or 64-bit with \`--features clock64\`.
+The LED is a zero-size stub. The clock reading is a \`u64\` of milliseconds returned through \`core::hint::black_box\`, so the optimizer cannot evaluate the sequences at compile time.
 
 ### Binary Sections
 
@@ -302,7 +303,7 @@ The LED is a zero-size stub. The clock returns a \`core::hint::black_box\` value
 
 **compiler_builtins symbols** are support routines the compiler emits for operations the target has no instruction for. Expect integer helpers such as \`u32_div_rem\` and \`memcpy\`; ARMv6-M carries more of them than ARMv7E-M because it lacks a hardware divide.
 
-**Forbidden symbols** are the 64-bit division helpers (\`__aeabi_uldivmod\`, \`__aeabi_ldivmod\`, \`u64_div_rem\` and their kin) and soft-float routines (\`__divsf3\`, \`__addsf3\`, \`__aeabi_f*\` and their kin). All color math is fixed-point integer arithmetic that fits in 32 bits, so any symbol listed here is a cost the library should not impose.
+**Forbidden symbols** are the 64-bit division helpers (\`__aeabi_uldivmod\`, \`__aeabi_ldivmod\`, \`u64_div_rem\` and their kin) and soft-float routines (\`__divsf3\`, \`__addsf3\`, \`__aeabi_f*\` and their kin). All color math is fixed-point integer arithmetic that fits in 32 bits, and the loop position is computed without a 64-bit divide, so any symbol listed here is a cost the library should not impose. The analysis fails if one is linked.
 
 **rgb_sequencer crate symbols** - Library code:
 - \`RgbSequencer::service\` - Main sequencer logic
@@ -310,7 +311,7 @@ The LED is a zero-size stub. The clock returns a \`core::hint::black_box\` value
 
 **Your binary size** = Measured baseline + your implementations + your sequence data:
 - \`RgbLed\` trait: PWM/SPI drivers
-- \`TimeSource\` trait: Timer integration
+- Reading the clock
 - Additional sequencers and sequences
 
 EOF
@@ -328,3 +329,15 @@ printf "\n"
 printf "${GREEN}Cleaning up build artifacts...${NC}\n"
 cargo clean --quiet
 cd ..
+
+# Fail if any target linked a forbidden symbol
+FAILED=0
+for TARGET_PAIR in "${TARGETS[@]}"; do
+    TARGET="${TARGET_PAIR%%|*}"
+    if [ -s "$TMP_DIR/${TARGET}.forbidden" ]; then
+        printf "${RED}✗ $TARGET links forbidden symbols:${NC}\n"
+        sed 's/^/    /' "$TMP_DIR/${TARGET}.forbidden"
+        FAILED=1
+    fi
+done
+exit $FAILED
