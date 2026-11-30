@@ -41,7 +41,7 @@ This repository maintains **professional, lean documentation**:
 
 Points that are easy to get wrong and that the feature guide does not spell out:
 
-- `TimeSource` is generic over the instant type - `impl TimeSource<MyInstant> for MyTimer`, not an associated type.
+- Clock readings are `u64` milliseconds passed in as `now`; durations are `u32` milliseconds. The sequencer never reads a clock, and nothing in the API takes a time type.
 - Function-based sequences use `N = 0`; there is no step storage to size.
 - Capacity `N` is a maximum, not an exact count. `step()` returns `SequenceError::CapacityExceeded` once `N` steps have been added.
 - The library itself is float-free. A user-supplied effect function may use `f32` and `libm` - the constraint applies to `src/`.
@@ -52,30 +52,30 @@ Points that are easy to get wrong and that the feature guide does not spell out:
 
 ### `no_std` Environment
 - **No heap allocation** - Use `heapless::Vec<T, N>` for sequences
-- **Fixed capacity at compile time** - Specify `N` in `RgbSequence<D, N>`
+- **Fixed capacity at compile time** - Specify `N` in `RgbSequence<N>`
 - **Core dependencies only** - Check `default-features = false` for dependencies
 - **Tests are also `no_std`** - Maintain consistency across library and tests
 
 ### Performance Characteristics
 
-All color math is fixed-point integer arithmetic (Q0.15 for progress and easing, `u16` per channel). No soft-float emulation is linked in on any target.
+All color math is fixed-point integer arithmetic (Q0.15 for progress and easing, `u16` per channel). No soft-float emulation and no 64-bit divide is linked in on any target; `tools/binary-analyzer/analyze.sh` fails if either appears.
 
-Flash footprint measured with `tools/binary-analyzer`:
-- **Non-FPU (thumbv6m, Cortex-M0/M0+)**: 2104 B
-- **FPU (thumbv7em, Cortex-M4F/M7)**: 1828 B
+Flash footprint measured with `tools/binary-analyzer` (`reports/binary_report.md`):
+- **Non-FPU (thumbv6m, Cortex-M0/M0+)**: 3268 B
+- **FPU (thumbv7em, Cortex-M4F/M7)**: 2764 B
 
-`service()` cycles measured with `tools/benchmark/` on RP2040 (Cortex-M0+) and RP2350 (Cortex-M33F); see the committed result files for the full tables.
+`service()` cycles measured with `tools/benchmark/` on RP2040 (Cortex-M0+) and RP2350 (Cortex-M33F): `reports/rp2040_benchmarks.md` and `reports/rp2350_benchmarks.md`. RP2040 Step costs 595 cycles at N=4 and 915 at N=32.
 
 **When providing guidance:**
-- Don't warn about easing costing more than Linear - measured at ~15 cycles across all four curves, under 1% and inside run-to-run noise
-- Don't suggest Step transitions "for performance" on non-FPU targets; that advice belonged to the f32 implementation
-- Capacity dominates timing, not transition style - the step search is O(N), and N=32 costs roughly 5x N=4
-- Avoid speculative performance claims; the benchmark files hold real numbers, use them
+- Don't warn about easing costing more than Linear - the four interpolating curves are within about 20 cycles of each other
+- Don't suggest Step transitions for performance - interpolating adds about 150 cycles on RP2040 and 60 on RP2350, about 1 µs
+- Capacity is cheap - the step search is O(N) at about 11 cycles per step on RP2040 (7 on RP2350), so N=32 costs about 1.5x N=4. Size `N` for the sequence, not for speed
+- Avoid speculative performance claims; the files in `reports/` hold real numbers, use them
 
 ### Static Allocation & Zero-Copy
 
-- **Compile-time capacity** - `RgbSequence<D, N>` where `N` is max steps
-- **Step-based**: Stores steps in `heapless::Vec<SequenceStep<D>, N>`
+- **Compile-time capacity** - `RgbSequence<N>` where `N` is max steps
+- **Step-based**: Stores steps in `heapless::Vec<SequenceStep, N>`
 - **Function-based**: Zero storage (`N=0`), generates colors on-demand
 - **Stack-based** - Sequences live on stack or as statics
 
@@ -103,16 +103,16 @@ The reasons for these rules are in the Color and Arithmetic sections of [docs/DE
 ### ❌ Using std Types in `no_std`
 ```rust
 // WRONG
-fn create_sequence() -> Vec<SequenceStep<Milliseconds>> { }
+fn create_sequence() -> Vec<SequenceStep> { }
 
 // RIGHT
-fn create_sequence() -> heapless::Vec<SequenceStep<Milliseconds>, 8> { }
+fn create_sequence() -> heapless::Vec<SequenceStep, 8> { }
 ```
 
 ### ❌ Mismatched Capacity
 ```rust
 // WRONG - Returns SequenceError::CapacityExceeded
-let sequence = RgbSequence::<_, 3>::builder()
+let sequence = RgbSequence::<3>::builder()
     .step(color1, dur1, TransitionStyle::Step)?
     .step(color2, dur2, TransitionStyle::Step)?
     .step(color3, dur3, TransitionStyle::Step)?
@@ -120,7 +120,7 @@ let sequence = RgbSequence::<_, 3>::builder()
     .build()?;  // Previous step() call will error
 
 // RIGHT
-let sequence = RgbSequence::<_, 4>::builder()  // Capacity covers the steps added
+let sequence = RgbSequence::<4>::builder()  // Capacity covers the steps added
     .step(color1, dur1, TransitionStyle::Step)?
     .step(color2, dur2, TransitionStyle::Step)?
     .step(color3, dur3, TransitionStyle::Step)?
@@ -131,14 +131,25 @@ let sequence = RgbSequence::<_, 4>::builder()  // Capacity covers the steps adde
 ### ❌ Zero-Duration with Interpolating Transitions
 ```rust
 // WRONG - Validation error (all interpolating transitions require non-zero duration)
-.step(color, Duration::zero(), TransitionStyle::Linear)    // Invalid!
-.step(color, Duration::zero(), TransitionStyle::EaseIn)    // Invalid!
-.step(color, Duration::zero(), TransitionStyle::EaseOut)   // Invalid!
-.step(color, Duration::zero(), TransitionStyle::EaseInOut) // Invalid!
+.step(color, 0, TransitionStyle::Linear)    // Invalid!
+.step(color, 0, TransitionStyle::EaseIn)    // Invalid!
+.step(color, 0, TransitionStyle::EaseOut)   // Invalid!
+.step(color, 0, TransitionStyle::EaseInOut) // Invalid!
 
 // RIGHT
-.step(color, Duration::zero(), TransitionStyle::Step)  // OK - only Step allows zero duration
+.step(color, 0, TransitionStyle::Step)  // OK - only Step allows zero duration
 ```
+
+### ❌ Casting a 32-bit Tick Counter to `u64`
+```rust
+// WRONG - wraps every 49.7 days; a sequence playing across the wrap jumps
+let now = systick_ms_u32() as u64;
+
+// RIGHT - keep the counter 64 bits wide, extended in the timer interrupt
+let now = systick_ms_u64();
+```
+
+docs/DESIGN.md's Time section says exactly what the wrap does.
 
 ### ❌ Reintroducing Floating Point into the Library
 ```rust
@@ -154,13 +165,13 @@ User-authored effect functions may still use `f32` and `libm` - that is their ch
 ### ❌ Forgetting to Service Sequencer
 ```rust
 // WRONG - LED never updates!
-sequencer.start()?;
+sequencer.start(now)?;
 // ... no service() calls ...
 
 // RIGHT - Regular service() calls in main loop
 loop {
-    match sequencer.service()? {
-        ServiceTiming::Delay(d) => delay(d),
+    match sequencer.service(millis())? {
+        ServiceTiming::Delay(ms) => delay_ms(ms.get()),
         ServiceTiming::Complete => break,
         _ => {}
     }
@@ -200,23 +211,24 @@ Private internals are still covered, by reaching them through the public API rat
 ### Shared Test Infrastructure
 
 The `tests/common/` module provides reusable test utilities:
-- **`TestDuration`/`TestInstant`** - Mock time types implementing time traits
 - **`MockLed`** - Records all color changes for verification
-- **`MockTimeSource`** - Controllable time advancement for deterministic testing
 - **Color constants** - `RED`, `GREEN`, `BLUE`, `BLACK`, `YELLOW`
-- **`colors_equal()`** - Floating-point color comparison with epsilon tolerance
+- **`colors_equal()`** - Per-channel color comparison with epsilon tolerance
+- **`delay(ms)`** - Builds a `ServiceTiming::Delay` for expected values
+
+Tests have no clock: they keep a `let mut now: u64` and advance it with `+=`.
 
 ### Key Testing Patterns
 
 **Table-driven tests** for comprehensive coverage:
 ```rust
 let test_cases = [
-    (duration_ms, expected_color, "description"),
+    (elapsed_ms, expected_color, "description"),
     // ...
 ];
 
-for (duration, expected, desc) in test_cases {
-    let result = sequence.evaluate(duration);
+for (elapsed_ms, expected, desc) in test_cases {
+    let (result, _) = sequence.evaluate(elapsed_ms);
     assert_eq!(result, expected, "{}", desc);
 }
 ```
@@ -224,16 +236,16 @@ for (duration, expected, desc) in test_cases {
 **State transition tests** for state machine validation:
 ```rust
 assert_eq!(sequencer.state(), SequencerState::Loaded);
-sequencer.start()?;
+sequencer.start(now)?;
 assert_eq!(sequencer.state(), SequencerState::Running);
 
 // Test invalid transitions
-assert_eq!(sequencer.pause(), Err(SequencerError::InvalidState));
+assert!(matches!(sequencer.resume(now), Err(SequencerError::InvalidState { .. })));
 ```
 
 **Edge case coverage:**
 - Zero-duration sequences
-- Timer overflow handling
+- Clock readings that wrap or step backwards
 - Capacity limits
 - Pause/resume timing accuracy
 
@@ -303,10 +315,15 @@ src/
 ├── colors.rs       # Integer HSV helpers
 ├── fixed.rs        # Q0.15 fixed-point primitives (private)
 ├── types.rs        # TransitionStyle, LoopCount, SequenceStep, errors
-├── time.rs         # TimeSource, TimeInstant, TimeDuration traits
 ├── sequence.rs     # RgbSequence, SequenceBuilder, evaluation logic
 ├── sequencer.rs    # RgbSequencer, state machine, LED control
 └── command.rs      # SequencerAction, SequencerCommand for routing
+
+docs/
+├── DESIGN.md       # Animation mechanism and the reasons behind the design
+└── FEATURES.md     # Feature guide and API usage
+
+reports/            # Generated tool reports (binary size, sizeof, benchmarks)
 
 examples/
 ├── stm32f0/            # STM32F0 bare-metal examples
@@ -349,7 +366,7 @@ tools/
 - **Project name:** "rgb-sequencer" (kebab-case)
 - **Feature names:** `std`, `defmt` (lowercase)
 - **Color type:** "`Rgb`" (not "RGB" or "sRGB" in code context)
-- **Timing:** "time system" (not "timer" - encompasses SysTick, HAL timers, Embassy time driver, etc.)
+- **Timing:** "time system" (not "timer" - encompasses SysTick, HAL timers, Embassy time driver, etc.) for the platform's facility; "clock reading" and `now` for the `u64` millisecond value passed into the library
 
 ---
 
