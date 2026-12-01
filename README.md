@@ -13,6 +13,7 @@ A `no_std`-compatible Rust library for controlling RGB LEDs in embedded systems 
 
 **Key features:**
 - **No floating point** - All color math is fixed-point integer arithmetic, so nothing pulls in soft-float emulation on Cortex-M0/M0+
+- **Sequences in flash** - Constant sequences are `static`s built at compile time, with no RAM and no start-up code, and a broken rule is a compile error
 - **Platform independent** - Hardware is abstracted through the `RgbLed` trait, and time is milliseconds from whatever clock the platform has
 - **Smooth color transitions** - Linear interpolation and quadratic easing
 - **Brightness control** - Global brightness adjustment without recreating sequences
