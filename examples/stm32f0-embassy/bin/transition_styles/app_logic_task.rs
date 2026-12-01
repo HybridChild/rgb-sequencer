@@ -2,7 +2,7 @@ use defmt::info;
 use rgb_sequencer::{SequencerAction, SequencerCommand};
 
 use crate::blink_task::BLINK_COUNT_SIGNAL;
-use crate::sequences::create_transition_sequence;
+use crate::sequences::transition_sequence_for;
 use crate::types::{BUTTON_SIGNAL, RGB_COMMAND_CHANNEL, TransitionMode};
 
 #[embassy_executor::task]
@@ -11,11 +11,11 @@ pub async fn app_logic_task() {
 
     let mut current_mode = TransitionMode::Step;
 
-    let initial_sequence = create_transition_sequence(current_mode.to_transition_style());
+    let initial_sequence = transition_sequence_for(current_mode.to_transition_style());
     RGB_COMMAND_CHANNEL
         .send(SequencerCommand::new(
             (),
-            SequencerAction::LoadOwned(initial_sequence),
+            SequencerAction::Load(initial_sequence),
         ))
         .await;
 
@@ -31,12 +31,9 @@ pub async fn app_logic_task() {
 
         BLINK_COUNT_SIGNAL.signal(current_mode.blink_count());
 
-        let sequence = create_transition_sequence(current_mode.to_transition_style());
+        let sequence = transition_sequence_for(current_mode.to_transition_style());
         RGB_COMMAND_CHANNEL
-            .send(SequencerCommand::new(
-                (),
-                SequencerAction::LoadOwned(sequence),
-            ))
+            .send(SequencerCommand::new((), SequencerAction::Load(sequence)))
             .await;
     }
 }

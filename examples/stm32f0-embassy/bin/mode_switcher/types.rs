@@ -1,7 +1,7 @@
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
-use rgb_sequencer::{RgbSequenceBuf, SequencerCommand};
+use rgb_sequencer::SequencerCommand;
 
 /// Operating modes for the RGB LED
 #[derive(Debug, Clone, Copy, PartialEq, Eq, defmt::Format)]
@@ -35,9 +35,6 @@ pub type LedId = ();
 pub static BUTTON_SIGNAL: Signal<ThreadModeRawMutex, ()> = Signal::new();
 
 /// Channel for sending commands from app_logic_task to rgb_task
-/// Uses the library's SequencerCommand type with 8-step capacity
-pub static RGB_COMMAND_CHANNEL: Channel<
-    ThreadModeRawMutex,
-    SequencerCommand<LedId, RgbSequenceBuf<8>>,
-    2,
-> = Channel::new();
+/// Uses the library's SequencerCommand type, which carries a reference to a static sequence
+pub static RGB_COMMAND_CHANNEL: Channel<ThreadModeRawMutex, SequencerCommand<LedId>, 2> =
+    Channel::new();

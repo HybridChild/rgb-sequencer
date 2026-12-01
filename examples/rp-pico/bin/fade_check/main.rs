@@ -60,6 +60,16 @@ const VERBOSE: bool = false;
 /// Two channels moving at different rates, unlike a single primary.
 const AMBER: Rgb = Rgb::from_u8(255, 128, 0);
 
+/// Black to red and back, then black to amber and back.
+static FADES: RgbSequenceBuf<4> = SequenceBuilder::new()
+    .start_color(BLACK)
+    .step(RED, FADE_MS, TransitionStyle::Linear)
+    .step(BLACK, FADE_MS, TransitionStyle::Linear)
+    .step(AMBER, FADE_MS, TransitionStyle::Linear)
+    .step(BLACK, FADE_MS, TransitionStyle::Linear)
+    .loop_count(LoopCount::Infinite)
+    .build_const();
+
 /// Type alias for the RGB LED using PWM channels
 pub type Led = PwmRgbLed<
     Channel<Slice<Pwm1, FreeRunning>, A>,
@@ -132,20 +142,8 @@ fn main() -> ! {
     let timer = Timer::new(pac.TIMER, &mut pac.RESETS, &clocks);
     let millis = || timer.get_counter().ticks() / 1000;
 
-    let mut sequencer: RgbSequencer<Led, RgbSequenceBuf<8>> = RgbSequencer::with_storage(led);
-    sequencer.set_color_epsilon(EPSILON);
-
-    let sequence = SequenceBuilder::<8>::new()
-        .start_color(BLACK)
-        .step(RED, FADE_MS, TransitionStyle::Linear)
-        .step(BLACK, FADE_MS, TransitionStyle::Linear)
-        .step(AMBER, FADE_MS, TransitionStyle::Linear)
-        .step(BLACK, FADE_MS, TransitionStyle::Linear)
-        .loop_count(LoopCount::Infinite)
-        .build()
-        .unwrap();
-
-    sequencer.load_owned_and_start(sequence, millis()).unwrap();
+    let mut sequencer = RgbSequencer::with_epsilon(led, EPSILON);
+    sequencer.load_and_start(&FADES, millis()).unwrap();
 
     // rtt-target's single-argument arm writes the string verbatim rather than
     // formatting it, so every placeholder below needs a positional argument.

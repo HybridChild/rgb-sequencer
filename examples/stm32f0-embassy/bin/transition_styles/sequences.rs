@@ -1,13 +1,20 @@
 use rgb_sequencer::{
-    BLACK, BLUE, CYAN, GREEN, LoopCount, MAGENTA, RED, RgbSequenceBuf, SequenceBuilder,
-    TransitionStyle, WHITE, YELLOW,
+    BLACK, BLUE, CYAN, GREEN, LoopCount, MAGENTA, RED, RgbSequence, RgbSequenceBuf,
+    SequenceBuilder, TransitionStyle, WHITE, YELLOW,
 };
 
-/// Create a sequence cycling through colors with the specified transition style
-pub fn create_transition_sequence(transition: TransitionStyle) -> RgbSequenceBuf<16> {
+/// One sequence per transition style, built at compile time so each sits in flash
+static STEP: RgbSequenceBuf<14> = transition_sequence(TransitionStyle::Step);
+static LINEAR: RgbSequenceBuf<14> = transition_sequence(TransitionStyle::Linear);
+static EASE_IN: RgbSequenceBuf<14> = transition_sequence(TransitionStyle::EaseIn);
+static EASE_OUT: RgbSequenceBuf<14> = transition_sequence(TransitionStyle::EaseOut);
+static EASE_IN_OUT: RgbSequenceBuf<14> = transition_sequence(TransitionStyle::EaseInOut);
+
+/// Build a sequence cycling through colors with the specified transition style
+const fn transition_sequence(transition: TransitionStyle) -> RgbSequenceBuf<14> {
     let duration_ms = 1000;
 
-    SequenceBuilder::<16>::new()
+    SequenceBuilder::new()
         .step(RED, duration_ms, transition)
         .step(BLACK, duration_ms, transition)
         .step(GREEN, duration_ms, transition)
@@ -23,6 +30,16 @@ pub fn create_transition_sequence(transition: TransitionStyle) -> RgbSequenceBuf
         .step(MAGENTA, duration_ms, transition)
         .step(BLACK, duration_ms, transition)
         .loop_count(LoopCount::Infinite)
-        .build()
-        .unwrap()
+        .build_const()
+}
+
+/// The sequence cycling through colors with the specified transition style
+pub fn transition_sequence_for(transition: TransitionStyle) -> &'static RgbSequence {
+    match transition {
+        TransitionStyle::Step => &STEP,
+        TransitionStyle::Linear => &LINEAR,
+        TransitionStyle::EaseIn => &EASE_IN,
+        TransitionStyle::EaseOut => &EASE_OUT,
+        TransitionStyle::EaseInOut => &EASE_IN_OUT,
+    }
 }
