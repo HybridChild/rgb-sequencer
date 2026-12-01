@@ -54,7 +54,7 @@ Points that are easy to get wrong and that the feature guide does not spell out:
 
 ### `no_std` Environment
 - **No heap allocation** - A sequence stores its steps in a fixed array, `RgbSequenceBuf<N>`; the library depends on nothing but `core`
-- **Fixed capacity at compile time** - Specify `N` in `RgbSequence<N>`
+- **Fixed capacity at compile time** - Specify `N` in `RgbSequenceBuf<N>`
 - **Core dependencies only** - Check `default-features = false` for dependencies
 - **Tests are also `no_std`** - Maintain consistency across library and tests
 

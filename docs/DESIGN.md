@@ -204,7 +204,7 @@ Borrowed sequences are `&'static`. Whatever a shorter borrow could serve, such a
 - No captured state, so a sequence stays plain data. Any state an effect needs belongs to the application.
 - No extra type parameter on `RgbSequence` and `RgbSequencer`, as a closure or `Fn` generic would add.
 - They can be written in a `static`, so a function-based sequence is built at compile time like any other.
-- They are `Copy` and `Debug`, so a sequence holding them derives `Clone` and `Debug` with no bounds on anything.
+- They are `Copy` and `Debug`, so they add no bounds to the derived `Clone` and `Debug`.
 
 The base color parameter lets one function serve many colors. Elapsed time is a `u64`, so an effect is correct at any uptime. An effect willing to wrap after 49.7 days may narrow it to a `u32` itself, as FEATURES.md shows.
 
