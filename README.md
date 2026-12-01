@@ -137,11 +137,11 @@ CPU cycles per `service()` call, measured with the [benchmark tool](tools/benchm
 
 | Transition | M0+ N=4 | M0+ N=32 | M33F N=4 | M33F N=32 |
 |------------|--------:|---------:|---------:|----------:|
-| Step       |     595 |      915 |      391 |       581 |
-| Linear     |     745 |     1065 |      450 |       640 |
-| EaseIn     |     750 |     1065 |      456 |       648 |
-| EaseOut    |     750 |     1072 |      456 |       650 |
-| EaseInOut  |     750 |     1075 |      462 |       654 |
+| Step       |     595 |      915 |      350 |       538 |
+| Linear     |     745 |     1065 |      406 |       590 |
+| EaseIn     |     750 |     1065 |      408 |       600 |
+| EaseOut    |     750 |     1072 |      414 |       606 |
+| EaseInOut  |     750 |     1075 |      420 |       606 |
 
 RP2040 (Cortex-M0+, 125 MHz) and RP2350 (Cortex-M33F, 150 MHz). Full results in [rp2040_benchmarks.md](reports/rp2040_benchmarks.md) and [rp2350_benchmarks.md](reports/rp2350_benchmarks.md).
 
