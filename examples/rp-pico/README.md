@@ -36,6 +36,7 @@ Simple LED sequencing with blocking delays. Perfect starting point for learning 
 
 **Features:**
 - Single RGB LED with colorful blink sequence
+- Sequence built at compile time into a `static`, which the sequencer borrows
 - Infinite loop with Step and Linear transitions
 - Blocking approach using Cortex-M `Delay`
 - Hardware timer (RP2040 Timer peripheral at 1 MHz)
@@ -65,7 +66,7 @@ elf2uf2-rs target/thumbv6m-none-eabi/release/blinky blinky.uf2
 White breathing effect using function-based animation. Demonstrates algorithmic sequence generation.
 
 **Features:**
-- Function-based sequence using sine wave modulation
+- Function-based sequence using sine wave modulation, held in a `static`
 - Smooth brightness oscillation (10% to 100%)
 - 4-second breathing cycle (2s fade up, 2s fade down)
 - Hardware timer (RP2040 Timer peripheral at 1 MHz)

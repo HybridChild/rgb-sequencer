@@ -9,28 +9,24 @@ use crate::types::{
     BUTTON_SIGNAL, COLOR_RESPONSE_SIGNAL, ExtendedCommand, LedId, RGB_COMMAND_CHANNEL,
 };
 
-/// Create a rainbow cycle sequence (red -> green -> blue)
-fn create_rainbow_sequence() -> RgbSequenceBuf<8> {
-    SequenceBuilder::<8>::new()
-        .step(RED, 4000, TransitionStyle::Linear)
-        .step(GREEN, 4000, TransitionStyle::Linear)
-        .step(BLUE, 4000, TransitionStyle::Linear)
-        .loop_count(LoopCount::Infinite)
-        .build()
-        .unwrap()
-}
+/// Rainbow cycle sequence (red -> green -> blue), sent to LED 1 as a reference
+static RAINBOW: RgbSequenceBuf<3> = SequenceBuilder::new()
+    .step(RED, 4000, TransitionStyle::Linear)
+    .step(GREEN, 4000, TransitionStyle::Linear)
+    .step(BLUE, 4000, TransitionStyle::Linear)
+    .loop_count(LoopCount::Infinite)
+    .build_const();
 
-/// Create a static color sequence that holds a single color
-fn create_static_sequence(color: Rgb) -> RgbSequenceBuf<8> {
-    SequenceBuilder::<8>::new()
-        .step(color, 0, TransitionStyle::Step)
-        .build()
-        .unwrap()
-}
+/// LED off, sent to LED 2 as a reference until a color is captured
+static OFF: RgbSequenceBuf<1> = SequenceBuilder::new()
+    .step(BLACK, 0, TransitionStyle::Step)
+    .build_const();
 
 /// Create a smooth transition sequence from one color to another
-fn create_transition_sequence(from: Rgb, to: Rgb, duration_ms: u32) -> RgbSequenceBuf<8> {
-    SequenceBuilder::<8>::new()
+///
+/// Built at run time from the captured color, so it travels to LED 2 by value.
+fn create_transition_sequence(from: Rgb, to: Rgb, duration_ms: u32) -> RgbSequenceBuf<1> {
+    SequenceBuilder::new()
         .start_color(from)
         .step(to, duration_ms, TransitionStyle::Linear)
         .build()
@@ -45,13 +41,11 @@ pub async fn app_logic_task(mut onboard_led: Output<'static>) {
     // - LED 1: Rainbow animation (continuously cycling)
     // - LED 2: Off
 
-    let rainbow_sequence = create_rainbow_sequence();
-
     // Load and start rainbow on LED 1
     RGB_COMMAND_CHANNEL
         .send(ExtendedCommand::Sequencer(SequencerCommand::new(
             LedId::Led1,
-            SequencerAction::LoadOwned(rainbow_sequence),
+            SequencerAction::Load(&RAINBOW),
         )))
         .await;
 
@@ -63,11 +57,10 @@ pub async fn app_logic_task(mut onboard_led: Output<'static>) {
         .await;
 
     // Load and start black (off) on LED 2
-    let off_sequence = create_static_sequence(BLACK);
     RGB_COMMAND_CHANNEL
         .send(ExtendedCommand::Sequencer(SequencerCommand::new(
             LedId::Led2,
-            SequencerAction::LoadOwned(off_sequence),
+            SequencerAction::Load(&OFF),
         )))
         .await;
 

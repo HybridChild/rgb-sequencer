@@ -82,11 +82,12 @@ impl<'d> RgbLed for AnyLed<'d> {
 
 /// Collection of sequencers with different LED types (TIM1 and TIM3).
 ///
-/// All sequencers have the same type: RgbSequencer<AnyLed, RgbSequenceBuf<N>>
+/// All sequencers have the same type: RgbSequencer<AnyLed, RgbSequenceBuf<1>>
 /// This allows them to be stored in a Vec and accessed individually by index,
-/// while maintaining zero-cost abstraction.
+/// while maintaining zero-cost abstraction. Each borrows static sequences and owns
+/// the one-step transitions built at run time.
 struct SequencerCollection<'t, const CAPACITY: usize> {
-    sequencers: Vec<RgbSequencer<AnyLed<'t>, RgbSequenceBuf<8>>, CAPACITY>,
+    sequencers: Vec<RgbSequencer<AnyLed<'t>, RgbSequenceBuf<1>>, CAPACITY>,
 }
 
 impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
@@ -117,7 +118,7 @@ impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
     fn get_mut(
         &mut self,
         led_id: LedId,
-    ) -> Option<&mut RgbSequencer<AnyLed<'t>, RgbSequenceBuf<8>>> {
+    ) -> Option<&mut RgbSequencer<AnyLed<'t>, RgbSequenceBuf<1>>> {
         let index = match led_id {
             LedId::Led1 => 0,
             LedId::Led2 => 1,

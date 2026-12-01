@@ -2,18 +2,18 @@ use rtt_target::rprintln;
 use stm32f0xx_hal::prelude::*;
 
 use rgb_sequencer::{
-    BLACK, RgbSequenceBuf, RgbSequencer, SequenceBuilder, SequencerState, ServiceTiming,
-    TransitionStyle,
+    RgbSequenceBuf, RgbSequencer, SequenceBuilder, SequencerState, ServiceTiming, TransitionStyle,
 };
 use stm32f0::clock;
 
 use crate::button::ButtonDebouncer;
 use crate::hardware_setup::{HardwareContext, Led1, Led2};
-use crate::sequences::create_rainbow_sequence;
+use crate::sequences::{OFF, RAINBOW};
 
-/// Type aliases for the sequencers
-type Sequencer1 = RgbSequencer<Led1, RgbSequenceBuf<8>>;
-type Sequencer2 = RgbSequencer<Led2, RgbSequenceBuf<8>>;
+/// LED 1 only plays the rainbow, which it borrows
+type Sequencer1 = RgbSequencer<Led1>;
+/// LED 2 also owns the one-step transitions it builds from captured colors
+type Sequencer2 = RgbSequencer<Led2, RgbSequenceBuf<1>>;
 
 /// Application state containing all runtime data
 pub struct AppState {
@@ -27,20 +27,13 @@ impl AppState {
     /// Initialize the application with hardware and sequences
     pub fn new(hw: HardwareContext) -> Self {
         // Create sequencers
-        let mut sequencer_1 = RgbSequencer::with_storage(hw.led_1);
-        let mut sequencer_2 = RgbSequencer::with_storage(hw.led_2);
-
-        // Create and load sequences
-        let sequence_1 = create_rainbow_sequence();
-        let sequence_2 = SequenceBuilder::<8>::new()
-            .step(BLACK, 0, TransitionStyle::Step)
-            .build()
-            .unwrap();
+        let mut sequencer_1: Sequencer1 = RgbSequencer::new(hw.led_1);
+        let mut sequencer_2: Sequencer2 = RgbSequencer::with_storage(hw.led_2);
 
         // Both start from one clock reading, so they share a time origin
         let now = clock::now();
-        sequencer_1.load_owned_and_start(sequence_1, now).unwrap();
-        sequencer_2.load_owned_and_start(sequence_2, now).unwrap();
+        sequencer_1.load_and_start(&RAINBOW, now).unwrap();
+        sequencer_2.load_and_start(&OFF, now).unwrap();
 
         rprintln!("Both sequences started!");
         rprintln!("LED 1: Rainbow animation (red -> green -> blue)");
@@ -73,7 +66,8 @@ impl AppState {
                 let (r, g, b) = captured_color.to_u8();
                 rprintln!("Captured: R={} G={} B={}", r, g, b);
 
-                let transition_sequence = SequenceBuilder::<8>::new()
+                // Built at run time from the captured color, so LED 2 owns it
+                let transition_sequence = SequenceBuilder::new()
                     .start_color(old_color)
                     .step(captured_color, 2000, TransitionStyle::Linear)
                     .build()

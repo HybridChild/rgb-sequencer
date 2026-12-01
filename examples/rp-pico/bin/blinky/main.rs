@@ -30,6 +30,18 @@ pub type Led1 = PwmRgbLed<
     Channel<Slice<Pwm2, FreeRunning>, A>,
 >;
 
+/// Flashes yellow, cyan and purple, each fading out over a second. Built at compile time,
+/// so it sits in flash and the sequencer only borrows it.
+static BLINKY: RgbSequenceBuf<6> = SequenceBuilder::new()
+    .step(hue(degrees(60)), 0, TransitionStyle::Step) // Yellow
+    .step(BLACK, 1000, TransitionStyle::Linear) // Fade out
+    .step(hue(degrees(180)), 0, TransitionStyle::Step) // Cyan
+    .step(BLACK, 1000, TransitionStyle::Linear) // Fade out
+    .step(hue(degrees(300)), 0, TransitionStyle::Step) // Purple
+    .step(BLACK, 1000, TransitionStyle::Linear) // Fade out
+    .loop_count(LoopCount::Infinite)
+    .build_const();
+
 #[entry]
 fn main() -> ! {
     rtt_init_print!();
@@ -109,21 +121,8 @@ fn main() -> ! {
     rprintln!("=== Hardware Ready ===");
 
     // Create sequencer
-    let mut sequencer: RgbSequencer<Led1, RgbSequenceBuf<8>> = RgbSequencer::with_storage(led_1);
-
-    // Create a sequence
-    let sequence = SequenceBuilder::<8>::new()
-        .step(hue(degrees(60)), 0, TransitionStyle::Step) // Yellow
-        .step(BLACK, 1000, TransitionStyle::Linear) // Fade out
-        .step(hue(degrees(180)), 0, TransitionStyle::Step) // Cyan
-        .step(BLACK, 1000, TransitionStyle::Linear) // Fade out
-        .step(hue(degrees(300)), 0, TransitionStyle::Step) // Purple
-        .step(BLACK, 1000, TransitionStyle::Linear) // Fade out
-        .loop_count(LoopCount::Infinite)
-        .build()
-        .unwrap();
-
-    sequencer.load_owned_and_start(sequence, millis()).unwrap();
+    let mut sequencer = RgbSequencer::new(led_1);
+    sequencer.load_and_start(&BLINKY, millis()).unwrap();
 
     rprintln!("Sequence started");
 

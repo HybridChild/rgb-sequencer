@@ -1,7 +1,7 @@
 use defmt::info;
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequenceBuf, SequenceBuilder, SequencerAction,
-    SequencerCommand, ServiceTiming, TransitionStyle, WHITE,
+    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence, RgbSequenceBuf, SequenceBuilder,
+    SequencerAction, SequencerCommand, ServiceTiming, TransitionStyle, WHITE,
 };
 
 use crate::blink_task::BLINK_COUNT_SIGNAL;
@@ -48,41 +48,34 @@ fn continuous_timing(_elapsed_ms: u64) -> ServiceTiming {
     ServiceTiming::Continuous
 }
 
-/// Create a breathing white sequence using function-based animation
+/// Breathing white sequence using function-based animation
 ///
 /// Uses a sine wave to create a smooth breathing effect, demonstrating
 /// the function-based sequence feature. The brightness oscillates between
 /// 10% and 100% over a 4-second cycle.
-fn create_breathing_sequence() -> RgbSequenceBuf<8> {
-    RgbSequenceBuf::<8>::from_function(WHITE, breathing_sine_wave, continuous_timing)
-}
+static BREATHING: RgbSequenceBuf<0> =
+    RgbSequenceBuf::from_function(WHITE, breathing_sine_wave, continuous_timing);
 
-/// Create a rainbow cycle sequence
-fn create_rainbow_sequence() -> RgbSequenceBuf<8> {
-    SequenceBuilder::<8>::new()
-        .step(RED, 4000, TransitionStyle::Linear)
-        .step(GREEN, 4000, TransitionStyle::Linear)
-        .step(BLUE, 4000, TransitionStyle::Linear)
-        .loop_count(LoopCount::Infinite)
-        .build()
-        .unwrap()
-}
+/// Rainbow cycle sequence
+static RAINBOW: RgbSequenceBuf<3> = SequenceBuilder::new()
+    .step(RED, 4000, TransitionStyle::Linear)
+    .step(GREEN, 4000, TransitionStyle::Linear)
+    .step(BLUE, 4000, TransitionStyle::Linear)
+    .loop_count(LoopCount::Infinite)
+    .build_const();
 
-/// Create a police lights sequence
-fn create_police_sequence() -> RgbSequenceBuf<8> {
-    SequenceBuilder::<8>::new()
-        .step(RED, 100, TransitionStyle::Step)
-        .step(BLACK, 100, TransitionStyle::Step)
-        .step(RED, 100, TransitionStyle::Step)
-        .step(BLACK, 100, TransitionStyle::Step)
-        .step(BLUE, 100, TransitionStyle::Step)
-        .step(BLACK, 100, TransitionStyle::Step)
-        .step(BLUE, 100, TransitionStyle::Step)
-        .step(BLACK, 100, TransitionStyle::Step)
-        .loop_count(LoopCount::Infinite)
-        .build()
-        .unwrap()
-}
+/// Police lights sequence
+static POLICE: RgbSequenceBuf<8> = SequenceBuilder::new()
+    .step(RED, 100, TransitionStyle::Step)
+    .step(BLACK, 100, TransitionStyle::Step)
+    .step(RED, 100, TransitionStyle::Step)
+    .step(BLACK, 100, TransitionStyle::Step)
+    .step(BLUE, 100, TransitionStyle::Step)
+    .step(BLACK, 100, TransitionStyle::Step)
+    .step(BLUE, 100, TransitionStyle::Step)
+    .step(BLACK, 100, TransitionStyle::Step)
+    .loop_count(LoopCount::Infinite)
+    .build_const();
 
 /// Flickering flame effect function
 ///
@@ -143,26 +136,27 @@ fn flame_flicker(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     )
 }
 
-/// Create a flickering flame sequence using function-based animation
+/// Flickering flame sequence using function-based animation
 ///
 /// Simulates a realistic candle or torch flame with irregular flickering.
 /// The effect combines multiple sine waves at different frequencies to create
 /// complex, pseudo-random brightness and color temperature variations.
 /// The flame stays within orange/yellow tones and never goes completely dark.
-fn create_flame_sequence() -> RgbSequenceBuf<8> {
-    // Base flame color: warm orange
-    let flame_orange = Rgb::from_u8(255, 102, 0);
-
-    RgbSequenceBuf::<8>::from_function(flame_orange, flame_flicker, continuous_timing)
-}
+static FLAME: RgbSequenceBuf<0> = RgbSequenceBuf::from_function(
+    Rgb::from_u8(255, 102, 0), // Base flame color: warm orange
+    flame_flicker,
+    continuous_timing,
+);
 
 /// Get the sequence for a given mode
-fn get_sequence_for_mode(mode: Mode) -> RgbSequenceBuf<8> {
+///
+/// The sequences are statics, so a command carries only a reference to one.
+fn get_sequence_for_mode(mode: Mode) -> &'static RgbSequence {
     match mode {
-        Mode::Rainbow => create_rainbow_sequence(),
-        Mode::Police => create_police_sequence(),
-        Mode::Breathing => create_breathing_sequence(),
-        Mode::Flame => create_flame_sequence(),
+        Mode::Rainbow => &RAINBOW,
+        Mode::Police => &POLICE,
+        Mode::Breathing => &BREATHING,
+        Mode::Flame => &FLAME,
     }
 }
 
@@ -192,7 +186,7 @@ pub async fn app_logic_task() {
     RGB_COMMAND_CHANNEL
         .send(SequencerCommand::new(
             (), // Unit LED ID since we only have one LED
-            SequencerAction::LoadOwned(initial_sequence),
+            SequencerAction::Load(initial_sequence),
         ))
         .await;
 
@@ -211,12 +205,12 @@ pub async fn app_logic_task() {
         // Update blink pattern
         BLINK_COUNT_SIGNAL.signal(get_blink_count(current_mode));
 
-        // Create and send new sequence using library's SequencerCommand
+        // Send the new sequence using library's SequencerCommand
         let new_sequence = get_sequence_for_mode(current_mode);
         RGB_COMMAND_CHANNEL
             .send(SequencerCommand::new(
                 (),
-                SequencerAction::LoadOwned(new_sequence),
+                SequencerAction::Load(new_sequence),
             ))
             .await;
 

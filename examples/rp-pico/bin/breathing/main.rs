@@ -48,6 +48,10 @@ fn breathing_sine_wave(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     base_color.scale((brightness * 65535.0) as u16)
 }
 
+/// Breathing white, generated from the elapsed time rather than stored as steps.
+static BREATHING: RgbSequenceBuf<0> =
+    RgbSequenceBuf::from_function(WHITE, breathing_sine_wave, continuous_timing);
+
 /// Timing function for continuous animation
 fn continuous_timing(_elapsed_ms: u64) -> ServiceTiming {
     ServiceTiming::Continuous
@@ -131,14 +135,9 @@ fn main() -> ! {
 
     rprintln!("=== Hardware Ready ===");
 
-    // Create sequencer
-    let mut sequencer: RgbSequencer<Led, RgbSequenceBuf<8>> = RgbSequencer::with_storage(led);
-
-    // Create breathing sequence using function-based animation
-    let sequence =
-        RgbSequenceBuf::<8>::from_function(WHITE, breathing_sine_wave, continuous_timing);
-
-    sequencer.load_owned_and_start(sequence, millis()).unwrap();
+    // Create sequencer and start the function-based breathing sequence
+    let mut sequencer = RgbSequencer::new(led);
+    sequencer.load_and_start(&BREATHING, millis()).unwrap();
 
     rprintln!("Breathing sequence started");
 

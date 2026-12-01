@@ -45,6 +45,7 @@ Simple LED sequencing with blocking delays. Perfect starting point for learning 
 
 **Features:**
 - Single RGB LED with colorful sequence (yellow, cyan, purple)
+- Sequence built at compile time into a `static`, which the sequencer borrows
 - Infinite loop with Step and Linear transitions
 - Blocking approach using HAL's `Delay`
 - Clock kept by the loop itself, advanced by each delay (no SysTick interrupt)
@@ -69,6 +70,7 @@ RGB LED controller with mode switching and function-based sequences.
 - Four modes: Rainbow, Police, Flame, Breathing
 - Function-based sequences for breathing and flame (algorithmic animation)
 - Step-based sequences for rainbow and police
+- All four sequences are `static`s; the sequencer borrows the one for the current mode
 - Mode indicator via onboard LED
 - SysTick timer with efficient WFI power management
 
@@ -92,6 +94,7 @@ Smooth rainbow animation with interactive color capture using two independent RG
 **Features:**
 - LED 1: Continuous red → green → blue rainbow cycle
 - LED 2: Captures and displays current color from LED 1 on button press
+- LED 1 borrows a `static` rainbow; LED 2 owns the transition it builds at run time from the captured color
 - Independent sequencer control for multi-LED systems
 - Pause/resume, continuing from the paused position
 - SysTick timer with efficient WFI power management

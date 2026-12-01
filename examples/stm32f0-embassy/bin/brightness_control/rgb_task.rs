@@ -6,6 +6,7 @@ use embassy_time::{Instant, Timer};
 use rgb_sequencer::{
     LoopCount, Rgb, RgbLed, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming,
     TransitionStyle,
+    colors::{degrees, hue},
 };
 
 use crate::types::RGB_COMMAND_CHANNEL;
@@ -60,45 +61,16 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> RgbLed for EmbassyPwm
 // Rainbow Sequence Creation
 // ============================================================================
 
-/// Create a colorful rainbow sequence that cycles through hues
-fn create_rainbow_sequence() -> RgbSequenceBuf<8> {
-    use rgb_sequencer::colors::{degrees, hue};
-
-    SequenceBuilder::<8>::new()
-        .step(
-            hue(degrees(0)), // Red
-            2000,
-            TransitionStyle::Linear,
-        )
-        .step(
-            hue(degrees(60)), // Yellow
-            2000,
-            TransitionStyle::Linear,
-        )
-        .step(
-            hue(degrees(120)), // Green
-            2000,
-            TransitionStyle::Linear,
-        )
-        .step(
-            hue(degrees(180)), // Cyan
-            2000,
-            TransitionStyle::Linear,
-        )
-        .step(
-            hue(degrees(240)), // Blue
-            2000,
-            TransitionStyle::Linear,
-        )
-        .step(
-            hue(degrees(300)), // Magenta
-            2000,
-            TransitionStyle::Linear,
-        )
-        .loop_count(LoopCount::Infinite)
-        .build()
-        .unwrap()
-}
+/// Colorful rainbow sequence that cycles through hues
+static RAINBOW: RgbSequenceBuf<6> = SequenceBuilder::new()
+    .step(hue(degrees(0)), 2000, TransitionStyle::Linear) // Red
+    .step(hue(degrees(60)), 2000, TransitionStyle::Linear) // Yellow
+    .step(hue(degrees(120)), 2000, TransitionStyle::Linear) // Green
+    .step(hue(degrees(180)), 2000, TransitionStyle::Linear) // Cyan
+    .step(hue(degrees(240)), 2000, TransitionStyle::Linear) // Blue
+    .step(hue(degrees(300)), 2000, TransitionStyle::Linear) // Magenta
+    .loop_count(LoopCount::Infinite)
+    .build_const();
 
 #[embassy_executor::task]
 pub async fn rgb_task(pwm: SimplePwm<'static, TIM3>, max_duty: u32) {
@@ -108,13 +80,12 @@ pub async fn rgb_task(pwm: SimplePwm<'static, TIM3>, max_duty: u32) {
     let led = EmbassyPwmRgbLed::new(pwm, max_duty, true);
 
     // Create sequencer
-    let mut sequencer = RgbSequencer::with_storage(led);
+    let mut sequencer = RgbSequencer::new(led);
 
     // Load and start the rainbow sequence
-    let sequence = create_rainbow_sequence();
     info!("Loading rainbow sequence...");
     sequencer
-        .load_owned_and_start(sequence, Instant::now().as_millis())
+        .load_and_start(&RAINBOW, Instant::now().as_millis())
         .unwrap();
 
     info!("RGB task ready - running rainbow sequence");

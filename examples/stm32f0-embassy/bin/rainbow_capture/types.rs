@@ -15,8 +15,9 @@ pub enum LedId {
 /// The library's SequencerCommand handles Load/Start/Pause/Resume/etc,
 /// but we need an additional GetColor command for querying LED state.
 pub enum ExtendedCommand {
-    /// Standard sequencer command targeting a specific LED with 8-step capacity
-    Sequencer(SequencerCommand<LedId, RgbSequenceBuf<8>>),
+    /// Standard sequencer command targeting a specific LED, with room for the one-step
+    /// transition sequences built from captured colors
+    Sequencer(SequencerCommand<LedId, RgbSequenceBuf<1>>),
 
     /// Query the current color of a specific LED
     /// Response will be sent via the provided signal

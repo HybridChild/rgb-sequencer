@@ -52,6 +52,7 @@ Single-LED controller demonstrating Embassy async architecture with mode switchi
 - Function-based sequences for breathing and flame (algorithmic animation)
 - Four async tasks: button, blink pattern, app_logic, rgb
 - Inter-task communication via channels and signals
+- Sequences are `static`s, so a command carries only a reference to one
 - Onboard LED blink pattern indicates current mode
 - Embassy time driver for precise async timing
 
@@ -75,6 +76,7 @@ Smooth rainbow animation with interactive color capture using two independent RG
 - LED 1: Continuous red → green → blue rainbow cycle
 - LED 2: Captures and displays current color from LED 1 on button press with smooth 2s transition
 - Enum wrapper collection (`AnyLed`) for managing TIM1 and TIM3 LEDs together
+- The rainbow and the off sequence are `static`s sent by reference; the transition built from the captured color is sent by value
 - Pause/resume control, continuing from the paused position
 - Query-response pattern using channels and signals
 - Embassy async tasks for coordinated control
@@ -98,6 +100,7 @@ Demonstrates all five TransitionStyle variants using a single RGB LED with visua
 **Features:**
 - All five TransitionStyle variants: Step, Linear, EaseIn, EaseOut, EaseInOut
 - Same color sequence (red, green, blue, white, yellow, cyan, magenta) with different transitions
+- One `static` per style, built at compile time by a `const fn`
 - Onboard LED blink pattern indicates current mode (solid/1/2/3/4 blinks)
 - Button-controlled mode cycling
 - Four async tasks: button, blink pattern, app logic, RGB control
@@ -121,7 +124,7 @@ cargo run --release --bin transition_styles
 Demonstrates global brightness control with a continuously running rainbow sequence.
 
 **Features:**
-- Continuous rainbow color cycle with runtime brightness adjustment
+- Continuous rainbow color cycle with runtime brightness adjustment, from a `static` sequence
 - 5 brightness levels: Full (100%), High (75%), Medium (50%), Low (25%), Dim (10%)
 - Button cycles through brightness levels
 - Brightness changes immediately without rebuilding sequence
