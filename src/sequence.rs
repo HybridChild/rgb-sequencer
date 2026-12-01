@@ -56,13 +56,13 @@ pub struct StepPosition {
     pub time_until_step_end_ms: u32,
     /// Whether sequence is complete.
     pub is_complete: bool,
-    /// Current loop iteration, saturating at `u32::MAX`.
-    pub current_loop: u32,
+    /// Current loop index, saturating at `u32::MAX`.
+    pub loop_index: u32,
 }
 
 /// Where an elapsed time falls on a step-based sequence's timeline.
 ///
-/// Carries whether playback is on its first loop rather than the loop number, which
+/// Carries whether playback is on its first loop rather than the loop index, which
 /// costs a division that only [`RgbSequence::find_step_position`] reports.
 enum Lookup {
     /// Within the step at `step_index`.
@@ -271,14 +271,14 @@ impl<const N: usize> RgbSequence<N> {
 
     /// Returns the current position within the sequence at `elapsed_ms` milliseconds.
     ///
-    /// Includes step index, loop number, and timing information within the current step.
+    /// Includes step index, loop index, and timing information within the current step.
     /// Returns `None` if the sequence is empty or function-based.
     pub fn find_step_position(&self, elapsed_ms: u64) -> Option<StepPosition> {
         let last_index = self.steps.len().checked_sub(1)?;
 
         let position = match self.lookup(elapsed_ms) {
             Lookup::Complete => {
-                let current_loop = match self.loop_count {
+                let loop_index = match self.loop_count {
                     LoopCount::Finite(count) if self.loop_duration_ms != 0 => {
                         count.saturating_sub(1)
                     }
@@ -290,7 +290,7 @@ impl<const N: usize> RgbSequence<N> {
                     time_in_step_ms: self.steps[last_index].duration_ms,
                     time_until_step_end_ms: 0,
                     is_complete: true,
-                    current_loop,
+                    loop_index,
                 }
             }
             Lookup::Step {
@@ -299,7 +299,7 @@ impl<const N: usize> RgbSequence<N> {
                 time_until_step_end_ms,
                 ..
             } => {
-                let current_loop = if self.loop_duration_ms == 0 {
+                let loop_index = if self.loop_duration_ms == 0 {
                     0
                 } else {
                     div_rem(elapsed_ms, self.loop_duration_ms).0
@@ -310,7 +310,7 @@ impl<const N: usize> RgbSequence<N> {
                     time_in_step_ms,
                     time_until_step_end_ms,
                     is_complete: false,
-                    current_loop,
+                    loop_index,
                 }
             }
         };

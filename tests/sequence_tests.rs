@@ -1026,12 +1026,12 @@ fn endless_loop_position_matches_a_64_bit_remainder_at_any_elapsed_time() {
                 "loop {loop_ms}, elapsed {elapsed}: position in loop"
             );
             assert_eq!(
-                position.current_loop, expected_loop,
-                "loop {loop_ms}, elapsed {elapsed}: loop number"
+                position.loop_index, expected_loop,
+                "loop {loop_ms}, elapsed {elapsed}: loop index"
             );
             assert!(!position.is_complete);
 
-            // The evaluation path reaches the same remainder without the loop number.
+            // The evaluation path reaches the same remainder without the loop index.
             assert_eq!(
                 sequence.evaluate(elapsed),
                 (RED, delay(loop_ms - expected_in_loop)),
@@ -1095,7 +1095,7 @@ fn finite_sequence_longer_than_32_bits_completes_exactly_at_its_total() {
         assert_eq!(sequence.evaluate(total), (BLUE, ServiceTiming::Complete));
 
         let position = sequence.find_step_position(total - 1).unwrap();
-        assert_eq!(position.current_loop, count - 1);
+        assert_eq!(position.loop_index, count - 1);
         assert!(!position.is_complete);
     }
 }
