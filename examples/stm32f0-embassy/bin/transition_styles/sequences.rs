@@ -1,10 +1,10 @@
 use rgb_sequencer::{
-    BLACK, BLUE, CYAN, GREEN, LoopCount, MAGENTA, RED, RgbSequence16, SequenceBuilder,
+    BLACK, BLUE, CYAN, GREEN, LoopCount, MAGENTA, RED, RgbSequenceBuf, SequenceBuilder,
     TransitionStyle, WHITE, YELLOW,
 };
 
 /// Create a sequence cycling through colors with the specified transition style
-pub fn create_transition_sequence(transition: TransitionStyle) -> RgbSequence16 {
+pub fn create_transition_sequence(transition: TransitionStyle) -> RgbSequenceBuf<16> {
     let duration_ms = 1000;
 
     SequenceBuilder::<16>::new()

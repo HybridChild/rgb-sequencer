@@ -171,7 +171,7 @@ fn write_sequence_table(f: &mut File) -> std::io::Result<()> {
 }
 
 fn write_sequencer_row<L: RgbLed, const N: usize>(f: &mut File) -> std::io::Result<()> {
-    let total_size = size_of::<RgbSequencer<L, N>>();
+    let total_size = size_of::<RgbSequencer<L, RgbSequenceBuf<N>>>();
     let sequence_size = size_of::<RgbSequenceBuf<N>>();
     writeln!(
         f,
@@ -184,7 +184,7 @@ fn write_sequencer_row<L: RgbLed, const N: usize>(f: &mut File) -> std::io::Resu
 }
 
 fn write_sequencer_table<L: RgbLed>(f: &mut File, led_name: &str) -> std::io::Result<()> {
-    writeln!(f, "### `RgbSequencer<{}, N>`", led_name)?;
+    writeln!(f, "### `RgbSequencer<{}, RgbSequenceBuf<N>>`", led_name)?;
     writeln!(f)?;
     writeln!(
         f,

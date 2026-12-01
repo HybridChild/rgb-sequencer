@@ -3,7 +3,7 @@ use embassy_futures::select::{Either, select};
 use embassy_stm32::peripherals::TIM3;
 use embassy_stm32::timer::simple_pwm::SimplePwm;
 use embassy_time::{Duration, Instant, Timer};
-use rgb_sequencer::{Rgb, RgbLed, RgbSequencer8, ServiceTiming};
+use rgb_sequencer::{Rgb, RgbLed, RgbSequenceBuf, RgbSequencer, ServiceTiming};
 
 use crate::types::RGB_COMMAND_CHANNEL;
 
@@ -65,7 +65,7 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
     let led_1 = EmbassyPwmRgbLed::new(pwm_tim3, max_duty_tim3, true);
 
     // Create sequencer
-    let mut sequencer = RgbSequencer8::new(led_1);
+    let mut sequencer = RgbSequencer::with_storage(led_1);
 
     info!("Sequencer created");
 
@@ -87,8 +87,8 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
                 // Use the library's handle_action method!
                 // The Load action will load and start the sequence
                 match command.action {
-                    rgb_sequencer::SequencerAction8::Load(seq) => {
-                        if let Err(e) = sequencer.load_and_start(seq, now) {
+                    rgb_sequencer::SequencerAction::LoadOwned(seq) => {
+                        if let Err(e) = sequencer.load_owned_and_start(seq, now) {
                             info!("Load and start error: {:?}", e);
                         }
                     }
@@ -113,7 +113,7 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
 
 /// Service the sequencer and return the appropriate delay.
 fn service_and_get_delay(
-    sequencer: &mut RgbSequencer8<EmbassyPwmRgbLed<TIM3>>,
+    sequencer: &mut RgbSequencer<EmbassyPwmRgbLed<TIM3>, RgbSequenceBuf<8>>,
     now: u64,
 ) -> Duration {
     if !sequencer.is_running() {

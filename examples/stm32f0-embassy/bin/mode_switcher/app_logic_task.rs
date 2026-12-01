@@ -1,7 +1,7 @@
 use defmt::info;
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence8, SequenceBuilder, SequencerAction8,
-    SequencerCommand8, ServiceTiming, TransitionStyle, WHITE,
+    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequenceBuf, SequenceBuilder, SequencerAction,
+    SequencerCommand, ServiceTiming, TransitionStyle, WHITE,
 };
 
 use crate::blink_task::BLINK_COUNT_SIGNAL;
@@ -53,12 +53,12 @@ fn continuous_timing(_elapsed_ms: u64) -> ServiceTiming {
 /// Uses a sine wave to create a smooth breathing effect, demonstrating
 /// the function-based sequence feature. The brightness oscillates between
 /// 10% and 100% over a 4-second cycle.
-fn create_breathing_sequence() -> RgbSequence8 {
-    RgbSequence8::from_function(WHITE, breathing_sine_wave, continuous_timing)
+fn create_breathing_sequence() -> RgbSequenceBuf<8> {
+    RgbSequenceBuf::<8>::from_function(WHITE, breathing_sine_wave, continuous_timing)
 }
 
 /// Create a rainbow cycle sequence
-fn create_rainbow_sequence() -> RgbSequence8 {
+fn create_rainbow_sequence() -> RgbSequenceBuf<8> {
     SequenceBuilder::<8>::new()
         .step(RED, 4000, TransitionStyle::Linear)
         .step(GREEN, 4000, TransitionStyle::Linear)
@@ -69,7 +69,7 @@ fn create_rainbow_sequence() -> RgbSequence8 {
 }
 
 /// Create a police lights sequence
-fn create_police_sequence() -> RgbSequence8 {
+fn create_police_sequence() -> RgbSequenceBuf<8> {
     SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
         .step(BLACK, 100, TransitionStyle::Step)
@@ -149,15 +149,15 @@ fn flame_flicker(base_color: Rgb, elapsed_ms: u64) -> Rgb {
 /// The effect combines multiple sine waves at different frequencies to create
 /// complex, pseudo-random brightness and color temperature variations.
 /// The flame stays within orange/yellow tones and never goes completely dark.
-fn create_flame_sequence() -> RgbSequence8 {
+fn create_flame_sequence() -> RgbSequenceBuf<8> {
     // Base flame color: warm orange
     let flame_orange = Rgb::from_u8(255, 102, 0);
 
-    RgbSequence8::from_function(flame_orange, flame_flicker, continuous_timing)
+    RgbSequenceBuf::<8>::from_function(flame_orange, flame_flicker, continuous_timing)
 }
 
 /// Get the sequence for a given mode
-fn get_sequence_for_mode(mode: Mode) -> RgbSequence8 {
+fn get_sequence_for_mode(mode: Mode) -> RgbSequenceBuf<8> {
     match mode {
         Mode::Rainbow => create_rainbow_sequence(),
         Mode::Police => create_police_sequence(),
@@ -190,9 +190,9 @@ pub async fn app_logic_task() {
     info!("Loading initial mode: {:?}", current_mode);
     let initial_sequence = get_sequence_for_mode(current_mode);
     RGB_COMMAND_CHANNEL
-        .send(SequencerCommand8::new(
+        .send(SequencerCommand::new(
             (), // Unit LED ID since we only have one LED
-            SequencerAction8::Load(initial_sequence),
+            SequencerAction::LoadOwned(initial_sequence),
         ))
         .await;
 
@@ -214,9 +214,9 @@ pub async fn app_logic_task() {
         // Create and send new sequence using library's SequencerCommand
         let new_sequence = get_sequence_for_mode(current_mode);
         RGB_COMMAND_CHANNEL
-            .send(SequencerCommand8::new(
+            .send(SequencerCommand::new(
                 (),
-                SequencerAction8::Load(new_sequence),
+                SequencerAction::LoadOwned(new_sequence),
             ))
             .await;
 

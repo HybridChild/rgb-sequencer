@@ -4,7 +4,7 @@ use embassy_stm32::peripherals::TIM3;
 use embassy_stm32::timer::simple_pwm::SimplePwm;
 use embassy_time::{Instant, Timer};
 use rgb_sequencer::{
-    LoopCount, Rgb, RgbLed, RgbSequence8, RgbSequencer8, SequenceBuilder, ServiceTiming,
+    LoopCount, Rgb, RgbLed, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming,
     TransitionStyle,
 };
 
@@ -61,7 +61,7 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> RgbLed for EmbassyPwm
 // ============================================================================
 
 /// Create a colorful rainbow sequence that cycles through hues
-fn create_rainbow_sequence() -> RgbSequence8 {
+fn create_rainbow_sequence() -> RgbSequenceBuf<8> {
     use rgb_sequencer::colors::{degrees, hue};
 
     SequenceBuilder::<8>::new()
@@ -108,13 +108,13 @@ pub async fn rgb_task(pwm: SimplePwm<'static, TIM3>, max_duty: u32) {
     let led = EmbassyPwmRgbLed::new(pwm, max_duty, true);
 
     // Create sequencer
-    let mut sequencer = RgbSequencer8::new(led);
+    let mut sequencer = RgbSequencer::with_storage(led);
 
     // Load and start the rainbow sequence
     let sequence = create_rainbow_sequence();
     info!("Loading rainbow sequence...");
     sequencer
-        .load_and_start(sequence, Instant::now().as_millis())
+        .load_owned_and_start(sequence, Instant::now().as_millis())
         .unwrap();
 
     info!("RGB task ready - running rainbow sequence");

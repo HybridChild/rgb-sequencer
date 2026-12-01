@@ -15,7 +15,7 @@ use rtt_target::{rprintln, rtt_init_print};
 
 use rp_pico_examples::rgb_led::PwmRgbLed;
 
-use rgb_sequencer::{Rgb, RgbSequence8, RgbSequencer8, ServiceTiming, WHITE};
+use rgb_sequencer::{Rgb, RgbSequenceBuf, RgbSequencer, ServiceTiming, WHITE};
 
 pub const FRAME_RATE_MS: u32 = 16;
 
@@ -132,12 +132,13 @@ fn main() -> ! {
     rprintln!("=== Hardware Ready ===");
 
     // Create sequencer
-    let mut sequencer: RgbSequencer8<Led> = RgbSequencer8::new(led);
+    let mut sequencer: RgbSequencer<Led, RgbSequenceBuf<8>> = RgbSequencer::with_storage(led);
 
     // Create breathing sequence using function-based animation
-    let sequence = RgbSequence8::from_function(WHITE, breathing_sine_wave, continuous_timing);
+    let sequence =
+        RgbSequenceBuf::<8>::from_function(WHITE, breathing_sine_wave, continuous_timing);
 
-    sequencer.load_and_start(sequence, millis()).unwrap();
+    sequencer.load_owned_and_start(sequence, millis()).unwrap();
 
     rprintln!("Breathing sequence started");
 

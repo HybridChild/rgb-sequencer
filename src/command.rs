@@ -1,15 +1,21 @@
 //! Command-based control for sequencers.
 
-use crate::sequence::RgbSequenceBuf;
+use crate::sequence::RgbSequence;
+use crate::sequencer::NoStorage;
 
 /// Actions for controlling sequencers.
 ///
 /// Each variant corresponds to a method on `RgbSequencer`. Use with `SequencerCommand`
 /// for routing in multi-LED systems.
+///
+/// `S` is the storage of the sequencers the action is for. With the default,
+/// [`NoStorage`], an action carries at most a reference, and `LoadOwned` cannot be built.
 #[derive(Debug, Clone)]
-pub enum SequencerAction<const N: usize> {
-    /// Load sequence (transitions to `Loaded` state).
-    Load(RgbSequenceBuf<N>),
+pub enum SequencerAction<S = NoStorage> {
+    /// Load a borrowed sequence (transitions to `Loaded` state).
+    Load(&'static RgbSequence),
+    /// Load a sequence by value (transitions to `Loaded` state).
+    LoadOwned(S),
     /// Start loaded sequence (requires `Loaded` state).
     Start,
     /// Stop and turn off LED (keeps sequence loaded).
@@ -28,16 +34,16 @@ pub enum SequencerAction<const N: usize> {
 
 /// Command targeting a specific LED.
 #[derive(Debug, Clone)]
-pub struct SequencerCommand<Id, const N: usize> {
+pub struct SequencerCommand<Id, S = NoStorage> {
     /// LED identifier.
     pub led_id: Id,
     /// Action to execute.
-    pub action: SequencerAction<N>,
+    pub action: SequencerAction<S>,
 }
 
-impl<Id, const N: usize> SequencerCommand<Id, N> {
+impl<Id, S> SequencerCommand<Id, S> {
     /// Creates command.
-    pub fn new(led_id: Id, action: SequencerAction<N>) -> Self {
+    pub fn new(led_id: Id, action: SequencerAction<S>) -> Self {
         Self { led_id, action }
     }
 }

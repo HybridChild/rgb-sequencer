@@ -1,8 +1,8 @@
 use defmt::info;
 use embassy_stm32::gpio::Output;
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence8, SequenceBuilder, SequencerAction8,
-    SequencerCommand8, TransitionStyle,
+    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequenceBuf, SequenceBuilder, SequencerAction,
+    SequencerCommand, TransitionStyle,
 };
 
 use crate::types::{
@@ -10,7 +10,7 @@ use crate::types::{
 };
 
 /// Create a rainbow cycle sequence (red -> green -> blue)
-fn create_rainbow_sequence() -> RgbSequence8 {
+fn create_rainbow_sequence() -> RgbSequenceBuf<8> {
     SequenceBuilder::<8>::new()
         .step(RED, 4000, TransitionStyle::Linear)
         .step(GREEN, 4000, TransitionStyle::Linear)
@@ -21,7 +21,7 @@ fn create_rainbow_sequence() -> RgbSequence8 {
 }
 
 /// Create a static color sequence that holds a single color
-fn create_static_sequence(color: Rgb) -> RgbSequence8 {
+fn create_static_sequence(color: Rgb) -> RgbSequenceBuf<8> {
     SequenceBuilder::<8>::new()
         .step(color, 0, TransitionStyle::Step)
         .build()
@@ -29,7 +29,7 @@ fn create_static_sequence(color: Rgb) -> RgbSequence8 {
 }
 
 /// Create a smooth transition sequence from one color to another
-fn create_transition_sequence(from: Rgb, to: Rgb, duration_ms: u32) -> RgbSequence8 {
+fn create_transition_sequence(from: Rgb, to: Rgb, duration_ms: u32) -> RgbSequenceBuf<8> {
     SequenceBuilder::<8>::new()
         .start_color(from)
         .step(to, duration_ms, TransitionStyle::Linear)
@@ -49,32 +49,32 @@ pub async fn app_logic_task(mut onboard_led: Output<'static>) {
 
     // Load and start rainbow on LED 1
     RGB_COMMAND_CHANNEL
-        .send(ExtendedCommand::Sequencer(SequencerCommand8::new(
+        .send(ExtendedCommand::Sequencer(SequencerCommand::new(
             LedId::Led1,
-            SequencerAction8::Load(rainbow_sequence),
+            SequencerAction::LoadOwned(rainbow_sequence),
         )))
         .await;
 
     RGB_COMMAND_CHANNEL
-        .send(ExtendedCommand::Sequencer(SequencerCommand8::new(
+        .send(ExtendedCommand::Sequencer(SequencerCommand::new(
             LedId::Led1,
-            SequencerAction8::Start,
+            SequencerAction::Start,
         )))
         .await;
 
     // Load and start black (off) on LED 2
     let off_sequence = create_static_sequence(BLACK);
     RGB_COMMAND_CHANNEL
-        .send(ExtendedCommand::Sequencer(SequencerCommand8::new(
+        .send(ExtendedCommand::Sequencer(SequencerCommand::new(
             LedId::Led2,
-            SequencerAction8::Load(off_sequence),
+            SequencerAction::LoadOwned(off_sequence),
         )))
         .await;
 
     RGB_COMMAND_CHANNEL
-        .send(ExtendedCommand::Sequencer(SequencerCommand8::new(
+        .send(ExtendedCommand::Sequencer(SequencerCommand::new(
             LedId::Led2,
-            SequencerAction8::Start,
+            SequencerAction::Start,
         )))
         .await;
 
@@ -96,9 +96,9 @@ pub async fn app_logic_task(mut onboard_led: Output<'static>) {
             info!("Button pressed - resuming LED 1");
 
             RGB_COMMAND_CHANNEL
-                .send(ExtendedCommand::Sequencer(SequencerCommand8::new(
+                .send(ExtendedCommand::Sequencer(SequencerCommand::new(
                     LedId::Led1,
-                    SequencerAction8::Resume,
+                    SequencerAction::Resume,
                 )))
                 .await;
 
@@ -110,9 +110,9 @@ pub async fn app_logic_task(mut onboard_led: Output<'static>) {
 
             // Pause LED 1
             RGB_COMMAND_CHANNEL
-                .send(ExtendedCommand::Sequencer(SequencerCommand8::new(
+                .send(ExtendedCommand::Sequencer(SequencerCommand::new(
                     LedId::Led1,
-                    SequencerAction8::Pause,
+                    SequencerAction::Pause,
                 )))
                 .await;
 
@@ -148,16 +148,16 @@ pub async fn app_logic_task(mut onboard_led: Output<'static>) {
 
             // Load and start the transition on LED 2
             RGB_COMMAND_CHANNEL
-                .send(ExtendedCommand::Sequencer(SequencerCommand8::new(
+                .send(ExtendedCommand::Sequencer(SequencerCommand::new(
                     LedId::Led2,
-                    SequencerAction8::Load(transition_sequence),
+                    SequencerAction::LoadOwned(transition_sequence),
                 )))
                 .await;
 
             RGB_COMMAND_CHANNEL
-                .send(ExtendedCommand::Sequencer(SequencerCommand8::new(
+                .send(ExtendedCommand::Sequencer(SequencerCommand::new(
                     LedId::Led2,
-                    SequencerAction8::Start,
+                    SequencerAction::Start,
                 )))
                 .await;
 

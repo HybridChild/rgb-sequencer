@@ -17,7 +17,8 @@ use stm32f0xx_hal::{
 use stm32f0::rgb_led::PwmRgbLed;
 
 use rgb_sequencer::{
-    BLACK, LoopCount, RgbSequencer8, SequenceBuilder, ServiceTiming, TransitionStyle,
+    BLACK, LoopCount, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming,
+    TransitionStyle,
     colors::{degrees, hue},
 };
 
@@ -87,7 +88,7 @@ fn main() -> ! {
 
     rprintln!("=== Hardware Ready ===");
 
-    let mut sequencer: RgbSequencer8<Led1> = RgbSequencer8::new(led_1);
+    let mut sequencer: RgbSequencer<Led1, RgbSequenceBuf<8>> = RgbSequencer::with_storage(led_1);
 
     // Create a sequence
     let sequence = SequenceBuilder::<8>::new()
@@ -104,7 +105,7 @@ fn main() -> ! {
     // No interrupt-driven clock here: time advances by exactly what the loop delays.
     let mut now: u64 = 0;
 
-    sequencer.load_and_start(sequence, now).unwrap();
+    sequencer.load_owned_and_start(sequence, now).unwrap();
 
     rprintln!("Sequence started");
 

@@ -16,7 +16,8 @@ use rtt_target::{rprintln, rtt_init_print};
 use rp_pico_examples::rgb_led::PwmRgbLed;
 
 use rgb_sequencer::{
-    BLACK, LoopCount, RgbSequencer8, SequenceBuilder, ServiceTiming, TransitionStyle,
+    BLACK, LoopCount, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming,
+    TransitionStyle,
     colors::{degrees, hue},
 };
 
@@ -108,7 +109,7 @@ fn main() -> ! {
     rprintln!("=== Hardware Ready ===");
 
     // Create sequencer
-    let mut sequencer: RgbSequencer8<Led1> = RgbSequencer8::new(led_1);
+    let mut sequencer: RgbSequencer<Led1, RgbSequenceBuf<8>> = RgbSequencer::with_storage(led_1);
 
     // Create a sequence
     let sequence = SequenceBuilder::<8>::new()
@@ -122,7 +123,7 @@ fn main() -> ! {
         .build()
         .unwrap();
 
-    sequencer.load_and_start(sequence, millis()).unwrap();
+    sequencer.load_owned_and_start(sequence, millis()).unwrap();
 
     rprintln!("Sequence started");
 
