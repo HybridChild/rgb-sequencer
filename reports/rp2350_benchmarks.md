@@ -1,6 +1,6 @@
 # RP2350 Benchmark Results
 
-**Last Updated:** 2026-11-30 21:18:24  
+**Last Updated:** 2026-12-01 16:27:48  
 **Toolchain:** rustc 1.100.0 (0ef1bc386 2026-11-09)  
 **Target:** thumbv8m.main-none-eabihf (Cortex-M33, with FPU)  
 **Optimization:** --release
@@ -8,10 +8,9 @@
 ## Results
 
 ```
-   Compiling benchmark-rp2350 v0.1.0 (/Users/edn/Workbench/rgb-sequencer/tools/benchmark/rp2350)
-    Finished `release` profile [optimized] target(s) in 0.84s
+    Finished `release` profile [optimized] target(s) in 0.04s
      Running `probe-rs run --chip RP235x --no-timestamps target/thumbv8m.main-none-eabihf/release/benchmark-rp2350`
-     Finished in 1.15s
+     Finished in 0.98s
 
 RGB Sequencer Benchmark
 =======================
@@ -26,10 +25,10 @@ Test Configuration: Time position at last step midpoint
 Transition       N=4          N=8          N=16         N=32
 Style          cycles/µs    cycles/µs    cycles/µs    cycles/µs
 ============  ===========  ===========  ===========  ===========
-Step             391/2        419/2        474/3        581/3  
-Linear           450/3        478/3        534/3        640/4  
-EaseIn           456/3        485/3        540/3        648/4  
-EaseOut          456/3        499/3        540/3        650/4  
-EaseInOut        462/3        492/3        543/3        654/4  
+Step             350/2        375/2        429/2        538/3  
+Linear           406/2        434/2        488/3        590/3  
+EaseIn           408/2        438/2        492/3        600/4  
+EaseOut          414/2        444/2        495/3        606/4  
+EaseInOut        420/2        444/2        500/3        606/4  
 
 ```
