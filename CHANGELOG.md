@@ -45,6 +45,8 @@ Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). The firmware's end
 | `thumbv6m-none-eabi` (Cortex-M0/M0+) | 3256 B | 3032 B | **2948 B** |
 | `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 2756 B | 2528 B | **2448 B** |
 
+`service()` is 13–40 cycles faster on RP2040 and 41–55 on RP2350, measured with `tools/benchmark` at the last step's midpoint: `Step` at N=4 goes from 595 to 582 cycles and from 391 to 350.
+
 RAM on `thumbv6m-none-eabi` with a 3 B LED. Owned sequences cost what they did, and borrowing ones cost a reference:
 
 | | Before | After |
