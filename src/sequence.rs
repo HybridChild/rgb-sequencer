@@ -150,7 +150,7 @@ impl<const N: usize> RgbSequence<N> {
                 time_until_step_end_ms,
                 first_loop,
             } => {
-                let step = &self.steps[step_index];
+                let step = &self.steps()[step_index];
                 match step.transition {
                     // A zero-length sequence holds for no time at all, so it asks to be
                     // serviced again at once.
@@ -234,10 +234,21 @@ impl<const N: usize> RgbSequence<N> {
         let last_index = self.steps.len() - 1;
         Lookup::Step {
             step_index: last_index,
-            time_in_step_ms: self.steps[last_index].duration_ms,
+            time_in_step_ms: self.steps()[last_index].duration_ms,
             time_until_step_end_ms: 0,
             first_loop,
         }
+    }
+
+    /// The steps as a slice, which is what to index.
+    ///
+    /// Never index the `Vec` itself: heapless implements `Index` on `Vec` as a trait call
+    /// that size-optimised builds keep out of line, one copy per `N`, while indexing a
+    /// slice is built into the language. Always inlined, so the code is the same as
+    /// indexing the slice in place.
+    #[inline(always)]
+    fn steps(&self) -> &[SequenceStep] {
+        self.steps.as_slice()
     }
 
     /// Returns the color shown once the sequence is complete.
@@ -253,14 +264,14 @@ impl<const N: usize> RgbSequence<N> {
     /// light; the Color section of docs/DESIGN.md gives the reason.
     #[inline]
     fn interpolate_color(&self, step_index: usize, time_in_step_ms: u32, first_loop: bool) -> Rgb {
-        let step = &self.steps[step_index];
+        let step = &self.steps()[step_index];
 
         // Step 0 fades in from the start color on the first loop, if there is one, and
         // from the last step's color otherwise.
         let previous_color = match (step_index, self.start_color) {
             (0, Some(start_color)) if first_loop => start_color,
             (0, _) => self.steps.last().unwrap().color,
-            _ => self.steps[step_index - 1].color,
+            _ => self.steps()[step_index - 1].color,
         };
 
         let progress = progress_q15(time_in_step_ms, step.duration_ms);
@@ -287,7 +298,7 @@ impl<const N: usize> RgbSequence<N> {
 
                 StepPosition {
                     step_index: last_index,
-                    time_in_step_ms: self.steps[last_index].duration_ms,
+                    time_in_step_ms: self.steps()[last_index].duration_ms,
                     time_until_step_end_ms: 0,
                     is_complete: true,
                     loop_index,
