@@ -28,8 +28,8 @@ use rtt_target::{rprintln, rtt_init_print};
 use rp_pico_examples::rgb_led::PwmRgbLed;
 
 use rgb_sequencer::{
-    BLACK, DEFAULT_COLOR_EPSILON, LoopCount, RED, Rgb, RgbSequence8, RgbSequencer8, ServiceTiming,
-    TransitionStyle,
+    BLACK, DEFAULT_COLOR_EPSILON, LoopCount, RED, Rgb, RgbSequencer8, SequenceBuilder,
+    ServiceTiming, TransitionStyle,
 };
 
 pub const FRAME_RATE_MS: u32 = 16;
@@ -134,16 +134,12 @@ fn main() -> ! {
 
     let mut sequencer: RgbSequencer8<Led> = RgbSequencer8::with_epsilon(led, EPSILON);
 
-    let sequence = RgbSequence8::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, FADE_MS, TransitionStyle::Linear)
-        .unwrap()
         .step(BLACK, FADE_MS, TransitionStyle::Linear)
-        .unwrap()
         .step(AMBER, FADE_MS, TransitionStyle::Linear)
-        .unwrap()
         .step(BLACK, FADE_MS, TransitionStyle::Linear)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();

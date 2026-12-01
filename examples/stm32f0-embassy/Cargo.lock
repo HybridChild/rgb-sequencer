@@ -823,7 +823,6 @@ name = "rgb-sequencer"
 version = "0.3.0"
 dependencies = [
  "defmt 1.2.0",
- "heapless 0.9.4",
 ]
 
 [[package]]

@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 
-use rgb_sequencer::sequence::RgbSequence;
+use rgb_sequencer::sequence::{RgbSequenceBuf, SequenceBuilder};
 use rgb_sequencer::types::{LoopCount, TransitionStyle};
 use rgb_sequencer::{
     DEFAULT_COLOR_EPSILON, Position, Rgb, RgbSequencer, SequencerAction, SequencerError,
@@ -27,9 +27,8 @@ fn pause_requires_running_state() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -46,9 +45,8 @@ fn resume_requires_paused_state() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -70,9 +68,8 @@ fn service_requires_running_state() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -89,9 +86,8 @@ fn loading_and_starting_sequence_updates_led_color() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -112,13 +108,10 @@ fn service_correctly_progresses_through_multiple_steps() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
         .unwrap();
@@ -164,7 +157,7 @@ fn function_based_sequence_computes_colors_correctly() {
         ServiceTiming::Continuous
     }
 
-    let sequence = RgbSequence::<8>::from_function(RED, brightness_pulse, continuous);
+    let sequence = RgbSequenceBuf::<8>::from_function(RED, brightness_pulse, continuous);
 
     sequencer.load(sequence);
     sequencer.start(now).unwrap();
@@ -189,11 +182,9 @@ fn pause_resume_maintains_position() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
         .unwrap();
@@ -230,9 +221,8 @@ fn stop_turns_off_led_and_returns_to_loaded() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -252,9 +242,8 @@ fn clear_removes_sequence_and_returns_to_idle() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -274,11 +263,9 @@ fn service_returns_continuous_timing_for_linear_transition() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Linear)
-        .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
         .unwrap();
@@ -300,9 +287,8 @@ fn finite_sequence_completes_and_transitions_to_complete_state() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(1))
         .landing_color(BLUE)
         .build()
@@ -328,9 +314,8 @@ fn peek_next_timing_returns_timing_without_state_changes() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -376,11 +361,9 @@ fn restart_from_running_state() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
         .unwrap();
@@ -407,11 +390,9 @@ fn restart_from_paused_state() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -434,9 +415,8 @@ fn restart_from_complete_state() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(1))
         .landing_color(BLUE)
         .build()
@@ -466,9 +446,8 @@ fn restart_from_invalid_state_fails() {
     assert!(matches!(result, Err(SequencerError::InvalidState { .. })));
 
     // Try restart from Loaded
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
     sequencer.load(sequence);
@@ -484,9 +463,8 @@ fn query_methods_return_correct_state_and_timing_info() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -511,9 +489,8 @@ fn stop_from_paused_state() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -534,9 +511,8 @@ fn stop_from_complete_state() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
         .unwrap();
@@ -559,9 +535,8 @@ fn led_only_updates_when_color_changes() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -598,9 +573,8 @@ fn multiple_service_calls_without_time_advancement_are_safe() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -621,15 +595,13 @@ fn loading_new_sequence_replaces_existing_and_resets_state() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence1 = RgbSequence::<8>::builder()
+    let sequence1 = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
-    let sequence2 = RgbSequence::<8>::builder()
+    let sequence2 = SequenceBuilder::<8>::new()
         .step(GREEN, 200, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -655,11 +627,9 @@ fn load_and_start_convenience_method_works() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -681,13 +651,10 @@ fn sequence_with_mixed_zero_and_nonzero_durations_works_correctly() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 0, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 0, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(2))
         .build()
         .unwrap();
@@ -724,11 +691,9 @@ fn current_position_returns_none_when_not_running() {
     // Idle state - no position
     assert_eq!(sequencer.current_position(now), None);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -757,11 +722,9 @@ fn current_position_tracks_step_changes() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
         .unwrap();
@@ -787,11 +750,9 @@ fn current_position_tracks_loop_changes() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(3))
         .build()
         .unwrap();
@@ -817,13 +778,10 @@ fn current_position_returns_frozen_position_when_paused() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(2))
         .build()
         .unwrap();
@@ -870,7 +828,7 @@ fn current_position_returns_none_for_function_based_sequences() {
         ServiceTiming::Continuous
     }
 
-    let sequence = RgbSequence::<8>::from_function(RED, color_fn, timing_fn);
+    let sequence = RgbSequenceBuf::<8>::from_function(RED, color_fn, timing_fn);
 
     sequencer.load(sequence);
     sequencer.start(now).unwrap();
@@ -885,9 +843,8 @@ fn into_led_preserves_current_color() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -908,11 +865,9 @@ fn into_parts_extracts_led_and_sequence() {
     let led = MockLed::new();
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -977,9 +932,8 @@ fn set_brightness_applies_to_led_output() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -1034,9 +988,8 @@ fn brightness_can_be_changed_during_playback() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -1067,9 +1020,8 @@ fn zero_brightness_turns_led_off() {
     let now = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -1090,9 +1042,8 @@ fn brightness_applies_to_all_color_channels() {
     // White color
     let white = rgb_f(1.0, 1.0, 1.0);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(white, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -1116,11 +1067,9 @@ fn brightness_works_with_linear_transitions() {
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
 
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Linear)
-        .unwrap()
         .loop_count(LoopCount::Finite(1))
         .build()
         .unwrap();
@@ -1152,12 +1101,10 @@ fn brightness_works_with_linear_transitions() {
 
 /// An endless fade whose color differs at every millisecond of its 3000 ms loop, so a
 /// color pins down a position.
-fn endless_fade() -> RgbSequence<8> {
-    RgbSequence::<8>::builder()
+fn endless_fade() -> RgbSequenceBuf<8> {
+    SequenceBuilder::<8>::new()
         .step(BLACK, 0, TransitionStyle::Step)
-        .unwrap()
         .step(WHITE, 3000, TransitionStyle::Linear)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap()
@@ -1269,11 +1216,9 @@ fn clock_stepping_back_moves_the_animation_back() {
 fn clock_stepping_behind_the_origin_completes_a_finite_sequence() {
     // BEHAVIOR: behind the origin, elapsed time wraps to just under 2^64, past the end of any
     // finite sequence
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Linear)
-        .unwrap()
         .landing_color(BLUE)
         .build()
         .unwrap();
@@ -1326,9 +1271,8 @@ const COUNTER_WRAP: u64 = 1 << 32;
 fn widened_32_bit_counter_finishes_a_finite_sequence_early_at_its_wrap() {
     // BEHAVIOR: a 32-bit counter cast to u64 steps back 2^32 ms at its wrap, which takes it behind
     // the origin
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 2000, TransitionStyle::Step)
-        .unwrap()
         .landing_color(BLUE)
         .build()
         .unwrap();
@@ -1411,9 +1355,8 @@ fn widened_32_bit_counter_jumps_an_endless_sequence_twice_per_wrap() {
 
 #[test]
 fn elapsed_ms_follows_the_playback_state() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(MockLed::new());
@@ -1439,9 +1382,8 @@ fn elapsed_ms_follows_the_playback_state() {
 
 #[test]
 fn handle_action_passes_now_to_time_dependent_actions() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();

@@ -1,5 +1,6 @@
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence, ServiceTiming, TransitionStyle, WHITE,
+    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequenceBuf, SequenceBuilder, ServiceTiming,
+    TransitionStyle, WHITE,
 };
 
 /// Sine-based breathing effect function
@@ -51,8 +52,8 @@ fn continuous_timing(_elapsed_ms: u64) -> ServiceTiming {
 ///
 /// This is an alternative to the step-based breathing sequence, showing
 /// how the same visual effect can be achieved with algorithmic animation.
-pub fn create_breathing_sequence() -> RgbSequence<16> {
-    RgbSequence::from_function(WHITE, breathing_sine_wave, continuous_timing)
+pub fn create_breathing_sequence() -> RgbSequenceBuf<16> {
+    RgbSequenceBuf::from_function(WHITE, breathing_sine_wave, continuous_timing)
 }
 
 /// Create a breathing white sequence using step-based animation (original)
@@ -62,14 +63,12 @@ pub fn create_breathing_sequence() -> RgbSequence<16> {
 ///
 /// This is the original step-based implementation, kept for comparison.
 #[allow(dead_code)]
-pub fn create_breathing_sequence_step_based() -> RgbSequence<16> {
+pub fn create_breathing_sequence_step_based() -> RgbSequenceBuf<16> {
     let dim_white = Rgb::from_u8(26, 26, 26);
 
-    RgbSequence::builder()
+    SequenceBuilder::new()
         .step(dim_white, 2000, TransitionStyle::Linear)
-        .unwrap()
         .step(WHITE, 2000, TransitionStyle::Linear)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap()
@@ -79,14 +78,11 @@ pub fn create_breathing_sequence_step_based() -> RgbSequence<16> {
 ///
 /// Smoothly transitions through red -> green -> blue over 12 seconds,
 /// creating a full spectrum color cycle. Loops infinitely.
-pub fn create_rainbow_sequence() -> RgbSequence<16> {
-    RgbSequence::builder()
+pub fn create_rainbow_sequence() -> RgbSequenceBuf<16> {
+    SequenceBuilder::new()
         .step(RED, 4000, TransitionStyle::Linear)
-        .unwrap()
         .step(GREEN, 4000, TransitionStyle::Linear)
-        .unwrap()
         .step(BLUE, 4000, TransitionStyle::Linear)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap()
@@ -96,24 +92,16 @@ pub fn create_rainbow_sequence() -> RgbSequence<16> {
 ///
 /// Alternates between red flashes and blue flashes with off periods,
 /// creating a police siren effect. Loops infinitely.
-pub fn create_police_sequence() -> RgbSequence<16> {
-    RgbSequence::builder()
+pub fn create_police_sequence() -> RgbSequenceBuf<16> {
+    SequenceBuilder::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLACK, 100, TransitionStyle::Step)
-        .unwrap()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLACK, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLACK, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLACK, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap()
@@ -184,9 +172,9 @@ fn flame_flicker(base_color: Rgb, elapsed_ms: u64) -> Rgb {
 /// The effect combines multiple sine waves at different frequencies to create
 /// complex, pseudo-random brightness and color temperature variations.
 /// The flame stays within orange/yellow tones and never goes completely dark.
-pub fn create_flame_sequence() -> RgbSequence<16> {
+pub fn create_flame_sequence() -> RgbSequenceBuf<16> {
     // Base flame color: warm orange
     let flame_orange = Rgb::from_u8(255, 102, 0);
 
-    RgbSequence::from_function(flame_orange, flame_flicker, continuous_timing)
+    RgbSequenceBuf::from_function(flame_orange, flame_flicker, continuous_timing)
 }

@@ -1,8 +1,8 @@
 use defmt::info;
 use embassy_stm32::gpio::Output;
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence8, SequencerAction8, SequencerCommand8,
-    TransitionStyle,
+    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence8, SequenceBuilder, SequencerAction8,
+    SequencerCommand8, TransitionStyle,
 };
 
 use crate::types::{
@@ -11,13 +11,10 @@ use crate::types::{
 
 /// Create a rainbow cycle sequence (red -> green -> blue)
 fn create_rainbow_sequence() -> RgbSequence8 {
-    RgbSequence8::builder()
+    SequenceBuilder::<8>::new()
         .step(RED, 4000, TransitionStyle::Linear)
-        .unwrap()
         .step(GREEN, 4000, TransitionStyle::Linear)
-        .unwrap()
         .step(BLUE, 4000, TransitionStyle::Linear)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap()
@@ -25,19 +22,17 @@ fn create_rainbow_sequence() -> RgbSequence8 {
 
 /// Create a static color sequence that holds a single color
 fn create_static_sequence(color: Rgb) -> RgbSequence8 {
-    RgbSequence8::builder()
+    SequenceBuilder::<8>::new()
         .step(color, 0, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap()
 }
 
 /// Create a smooth transition sequence from one color to another
 fn create_transition_sequence(from: Rgb, to: Rgb, duration_ms: u32) -> RgbSequence8 {
-    RgbSequence8::builder()
+    SequenceBuilder::<8>::new()
         .start_color(from)
         .step(to, duration_ms, TransitionStyle::Linear)
-        .unwrap()
         .build()
         .unwrap()
 }

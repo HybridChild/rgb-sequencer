@@ -2,7 +2,7 @@
 
 use crate::color::Rgb;
 use crate::command::SequencerAction;
-use crate::sequence::RgbSequence;
+use crate::sequence::RgbSequenceBuf;
 use crate::types::ServiceTiming;
 use crate::{BLACK, FULL};
 
@@ -78,7 +78,7 @@ impl core::fmt::Display for SequencerError {
 pub struct RgbSequencer<L: RgbLed, const N: usize> {
     led: L,
     playback: Playback,
-    sequence: Option<RgbSequence<N>>,
+    sequence: Option<RgbSequenceBuf<N>>,
     current_color: Rgb,
     color_epsilon: u16,
     brightness: u16,
@@ -156,7 +156,7 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
     }
 
     /// Loads a sequence, replacing any current one, and transitions to `Loaded` state.
-    pub fn load(&mut self, sequence: RgbSequence<N>) {
+    pub fn load(&mut self, sequence: RgbSequenceBuf<N>) {
         self.sequence = Some(sequence);
         self.playback = Playback::Loaded;
     }
@@ -178,7 +178,7 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
     /// Convenience method that combines `load()` and `start()`.
     pub fn load_and_start(
         &mut self,
-        sequence: RgbSequence<N>,
+        sequence: RgbSequenceBuf<N>,
         now: u64,
     ) -> Result<(), SequencerError> {
         self.load(sequence);
@@ -334,7 +334,7 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
 
     /// Returns current sequence reference.
     #[inline]
-    pub fn current_sequence(&self) -> Option<&RgbSequence<N>> {
+    pub fn current_sequence(&self) -> Option<&RgbSequenceBuf<N>> {
         self.sequence.as_ref()
     }
 
@@ -402,7 +402,7 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
 
     /// Consumes the sequencer and returns the LED and current sequence.
     #[inline]
-    pub fn into_parts(self) -> (L, Option<RgbSequence<N>>) {
+    pub fn into_parts(self) -> (L, Option<RgbSequenceBuf<N>>) {
         (self.led, self.sequence)
     }
 

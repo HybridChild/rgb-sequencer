@@ -34,7 +34,7 @@ pub mod types;
 pub use color::Rgb;
 
 pub use command::{SequencerAction, SequencerCommand};
-pub use sequence::{RgbSequence, SequenceBuilder, StepPosition};
+pub use sequence::{RgbSequence, RgbSequenceBuf, SequenceBuilder, StepPosition};
 pub use sequencer::{
     DEFAULT_COLOR_EPSILON, Position, RgbLed, RgbSequencer, SequencerError, SequencerState,
 };
@@ -79,13 +79,13 @@ pub type RgbSequencer8<L> = RgbSequencer<L, 8>;
 pub type RgbSequencer16<L> = RgbSequencer<L, 16>;
 
 /// RGB sequence with capacity for 4 steps.
-pub type RgbSequence4 = RgbSequence<4>;
+pub type RgbSequence4 = RgbSequenceBuf<4>;
 
 /// RGB sequence with capacity for 8 steps.
-pub type RgbSequence8 = RgbSequence<8>;
+pub type RgbSequence8 = RgbSequenceBuf<8>;
 
 /// RGB sequence with capacity for 16 steps.
-pub type RgbSequence16 = RgbSequence<16>;
+pub type RgbSequence16 = RgbSequenceBuf<16>;
 
 /// Sequencer action with capacity for 4 steps.
 pub type SequencerAction4 = SequencerAction<4>;

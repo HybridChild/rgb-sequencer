@@ -4,8 +4,8 @@
 use cortex_m_rt::entry;
 use panic_halt as _;
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbLed, RgbSequence, RgbSequencer, TransitionStyle,
-    WHITE,
+    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbLed, RgbSequencer, SequenceBuilder,
+    TransitionStyle, WHITE,
 };
 
 /// Clock reading in milliseconds, opaque to the optimizer so LTO cannot fold evaluation away.
@@ -41,31 +41,27 @@ fn test_sequence() {
     // - start_color (smooth entry from black)
     // - landing_color (smooth exit to black on completion)
     // - Finite loop count
-    let sequence = RgbSequence::<4>::builder()
+    let sequence = SequenceBuilder::<4>::new()
         .step(
             RED, // Red
             1000,
             TransitionStyle::Linear,
         )
-        .unwrap()
         .step(
             GREEN, // Green
             1000,
             TransitionStyle::Linear,
         )
-        .unwrap()
         .step(
             BLUE, // Blue
             1000,
             TransitionStyle::Step,
         )
-        .unwrap()
         .step(
             WHITE, // White
             1000,
             TransitionStyle::Step,
         )
-        .unwrap()
         .start_color(BLACK) // Start from black
         .landing_color(BLACK) // End on black
         .loop_count(LoopCount::Finite(3))
@@ -99,11 +95,9 @@ fn test_sequence() {
     }
 
     // Endless sequence, so the loop-position path is linked
-    let endless = RgbSequence::<2>::builder()
+    let endless = SequenceBuilder::<2>::new()
         .step(RED, 500, TransitionStyle::EaseInOut)
-        .unwrap()
         .step(BLUE, 700, TransitionStyle::Linear)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build();
 

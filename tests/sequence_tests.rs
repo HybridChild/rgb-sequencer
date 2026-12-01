@@ -3,48 +3,44 @@
 mod common;
 use common::*;
 
-use rgb_sequencer::sequence::RgbSequence;
+use rgb_sequencer::sequence::{RgbSequence, RgbSequenceBuf, SequenceBuilder};
 use rgb_sequencer::types::{LoopCount, SequenceError, TransitionStyle};
 use rgb_sequencer::{Rgb, ServiceTiming, YELLOW};
 
 #[test]
 fn builder_rejects_empty_sequence() {
-    let result = RgbSequence::<8>::builder().build();
+    let result = SequenceBuilder::<8>::new().build();
     assert!(matches!(result, Err(SequenceError::EmptySequence)));
 }
 
 #[test]
 fn builder_rejects_zero_duration_with_non_step() {
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .step(RED, 0, TransitionStyle::Linear)
-        .unwrap()
         .build();
     assert!(matches!(
         result,
         Err(SequenceError::ZeroDurationWithInterpolation)
     ));
 
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .step(RED, 0, TransitionStyle::EaseIn)
-        .unwrap()
         .build();
     assert!(matches!(
         result,
         Err(SequenceError::ZeroDurationWithInterpolation)
     ));
 
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .step(RED, 0, TransitionStyle::EaseOut)
-        .unwrap()
         .build();
     assert!(matches!(
         result,
         Err(SequenceError::ZeroDurationWithInterpolation)
     ));
 
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .step(RED, 0, TransitionStyle::EaseInOut)
-        .unwrap()
         .build();
     assert!(matches!(
         result,
@@ -55,10 +51,9 @@ fn builder_rejects_zero_duration_with_non_step() {
 #[test]
 fn builder_rejects_start_color_with_step_transition() {
     // start_color only applies to interpolating transitions
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build();
     assert!(matches!(
         result,
@@ -66,31 +61,27 @@ fn builder_rejects_start_color_with_step_transition() {
     ));
 
     // But should accept with interpolating first step
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::Linear)
-        .unwrap()
         .build();
     assert!(result.is_ok());
 
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::EaseIn)
-        .unwrap()
         .build();
     assert!(result.is_ok());
 
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::EaseOut)
-        .unwrap()
         .build();
     assert!(result.is_ok());
 
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::EaseInOut)
-        .unwrap()
         .build();
     assert!(result.is_ok());
 }
@@ -98,9 +89,8 @@ fn builder_rejects_start_color_with_step_transition() {
 #[test]
 fn builder_rejects_landing_color_with_infinite_loop() {
     // landing_color only applies to finite sequences
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .landing_color(BLACK)
         .build();
@@ -110,9 +100,8 @@ fn builder_rejects_landing_color_with_infinite_loop() {
     ));
 
     // Should accept with finite loop
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(1))
         .landing_color(BLACK)
         .build();
@@ -121,11 +110,9 @@ fn builder_rejects_landing_color_with_infinite_loop() {
 
 #[test]
 fn builder_accepts_valid_sequence() {
-    let result = RgbSequence::<8>::builder()
+    let result = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 200, TransitionStyle::Linear)
-        .unwrap()
         .build();
     assert!(result.is_ok());
 }
@@ -133,7 +120,7 @@ fn builder_accepts_valid_sequence() {
 #[test]
 fn solid_creates_single_step_sequence() {
     // BEHAVIOR: solid() creates a single-step sequence that holds one color with zero duration
-    let seq = RgbSequence::<1>::solid(RED).unwrap();
+    let seq = RgbSequenceBuf::<1>::solid(RED).unwrap();
 
     assert_eq!(seq.step_count(), 1);
     let step = seq.get_step(0).unwrap();
@@ -144,7 +131,7 @@ fn solid_creates_single_step_sequence() {
 
 #[test]
 fn solid_requires_capacity_of_at_least_one() {
-    let result = RgbSequence::<0>::solid(RED);
+    let result = RgbSequenceBuf::<0>::solid(RED);
     assert!(result.is_err());
     assert!(matches!(
         result.unwrap_err(),
@@ -171,7 +158,7 @@ fn function_based_sequence_applies_function_to_base_color() {
         }
     }
 
-    let seq = RgbSequence::<8>::from_function(RED, brightness_pulse, test_timing);
+    let seq = RgbSequenceBuf::<8>::from_function(RED, brightness_pulse, test_timing);
 
     assert!(seq.is_function_based());
     assert_eq!(seq.start_color(), Some(RED));
@@ -195,7 +182,7 @@ fn function_based_sequence_returns_its_timing_function_hint_unchanged() {
         }
     }
 
-    let sequence = RgbSequence::<0>::from_function(RED, color, timing);
+    let sequence = RgbSequenceBuf::<0>::from_function(RED, color, timing);
 
     assert_eq!(sequence.evaluate(0).1, ServiceTiming::Continuous);
     assert_eq!(sequence.evaluate(1500).1, delay(1234));
@@ -207,11 +194,9 @@ fn function_based_sequence_returns_its_timing_function_hint_unchanged() {
 
 #[test]
 fn evaluate_returns_both_color_and_timing() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 200, TransitionStyle::Linear)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -248,13 +233,10 @@ fn service_timing_orders_by_urgency() {
 
 #[test]
 fn loop_duration_is_cached_correctly() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 200, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 50, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -264,9 +246,8 @@ fn loop_duration_is_cached_correctly() {
 #[test]
 fn step_transition_holds_color() {
     // BEHAVIOR: Step transition holds constant color for entire duration
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -277,11 +258,9 @@ fn step_transition_holds_color() {
 #[test]
 fn linear_transition_interpolates_correctly() {
     // BEHAVIOR: Linear transition smoothly interpolates from previous color to target color
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 1000, TransitionStyle::Linear)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -299,13 +278,10 @@ fn linear_transition_interpolates_correctly() {
 #[test]
 fn first_step_with_linear_transition_interpolates_from_last_step() {
     // BEHAVIOR: When first step uses Linear and no start color set, loops interpolate from last step (seamless looping)
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Linear)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 1000, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
@@ -335,12 +311,10 @@ fn first_step_with_linear_transition_interpolates_from_last_step() {
 fn start_color_used_for_first_linear_step_first_loop_only() {
     // BEHAVIOR: start_color provides smooth entry into first loop only.
     // Subsequent loops interpolate from last step for seamless looping.
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::Linear)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
@@ -363,12 +337,10 @@ fn start_color_used_for_first_linear_step_first_loop_only() {
 #[test]
 fn start_color_only_affects_first_loop_with_finite_loops() {
     // BEHAVIOR: start_color applies to first loop only, regardless of loop count
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .start_color(YELLOW)
         .step(RED, 1000, TransitionStyle::Linear)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(3))
         .build()
         .unwrap();
@@ -388,13 +360,10 @@ fn start_color_only_affects_first_loop_with_finite_loops() {
 
 #[test]
 fn multi_step_sequence_progresses_through_steps_over_time() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -410,11 +379,9 @@ fn multi_step_sequence_progresses_through_steps_over_time() {
 
 #[test]
 fn finite_loop_completes_and_shows_landing_color() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(2))
         .landing_color(BLACK)
         .build()
@@ -436,13 +403,10 @@ fn finite_loop_completes_and_shows_landing_color() {
 
 #[test]
 fn finite_loop_uses_last_step_color_when_no_landing_color() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(2))
         .build()
         .unwrap();
@@ -462,11 +426,9 @@ fn finite_loop_uses_last_step_color_when_no_landing_color() {
 
 #[test]
 fn infinite_loop_never_completes() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
@@ -493,11 +455,9 @@ fn sequence_with_no_length_completes_once_any_time_has_passed() {
         LoopCount::Finite(5),
         LoopCount::Infinite,
     ] {
-        let sequence = RgbSequence::<4>::builder()
+        let sequence = SequenceBuilder::<4>::new()
             .step(RED, 0, TransitionStyle::Step)
-            .unwrap()
             .step(GREEN, 0, TransitionStyle::Step)
-            .unwrap()
             .loop_count(loop_count)
             .build()
             .unwrap();
@@ -511,11 +471,9 @@ fn sequence_with_no_length_completes_once_any_time_has_passed() {
     }
 
     // A landing color takes the place of the last step's color.
-    let landing = RgbSequence::<4>::builder()
+    let landing = SequenceBuilder::<4>::new()
         .step(RED, 0, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 0, TransitionStyle::Step)
-        .unwrap()
         .landing_color(BLUE)
         .build()
         .unwrap();
@@ -526,13 +484,10 @@ fn sequence_with_no_length_completes_once_any_time_has_passed() {
 
 #[test]
 fn query_methods_return_correct_sequence_properties() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Linear)
-        .unwrap()
         .step(GREEN, 200, TransitionStyle::Linear)
-        .unwrap()
         .step(BLUE, 50, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(3))
         .landing_color(YELLOW)
         .start_color(BLACK)
@@ -560,11 +515,9 @@ fn query_methods_return_correct_sequence_properties() {
 
 #[test]
 fn has_completed_for_step_based_finite_sequence() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 200, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(2))
         .build()
         .unwrap();
@@ -580,9 +533,8 @@ fn has_completed_for_step_based_finite_sequence() {
 
 #[test]
 fn infinite_sequence_never_reports_completion() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
@@ -602,7 +554,7 @@ fn function_based_sequence_query_methods_return_expected_values() {
         ServiceTiming::Continuous
     }
 
-    let sequence = RgbSequence::<8>::from_function(RED, test_color, test_timing);
+    let sequence = RgbSequenceBuf::<8>::from_function(RED, test_color, test_timing);
 
     assert!(sequence.is_function_based());
     assert_eq!(sequence.step_count(), 0);
@@ -614,15 +566,11 @@ fn function_based_sequence_query_methods_return_expected_values() {
 #[test]
 fn sequence_at_max_capacity_works_correctly() {
     // Build a sequence with exactly 4 steps (capacity)
-    let sequence = RgbSequence::<4>::builder()
+    let sequence = SequenceBuilder::<4>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .step(YELLOW, 100, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -641,28 +589,42 @@ fn sequence_at_max_capacity_works_correctly() {
 #[test]
 fn sequence_exceeds_capacity() {
     // Try to build a sequence with 5 steps when capacity is 4
-    let result = RgbSequence::<4>::builder()
+    let result = SequenceBuilder::<4>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .step(YELLOW, 100, TransitionStyle::Step)
-        .unwrap()
-        .step(BLACK, 100, TransitionStyle::Step); // This should error
+        .step(BLACK, 100, TransitionStyle::Step) // One more than fits
+        .build();
 
+    assert!(matches!(result, Err(SequenceError::CapacityExceeded)));
+}
+
+#[test]
+fn capacity_exceeded_is_reported_before_other_rules() {
+    // BEHAVIOR: once a step does not fit, build() reports that, whatever else is wrong
+    let result = SequenceBuilder::<1>::new()
+        .step(RED, 0, TransitionStyle::Linear)
+        .step(GREEN, 100, TransitionStyle::Step)
+        .build();
+    assert!(matches!(result, Err(SequenceError::CapacityExceeded)));
+
+    let result = SequenceBuilder::<1>::new()
+        .start_color(BLACK)
+        .step(RED, 100, TransitionStyle::Step)
+        .step(GREEN, 0, TransitionStyle::Linear)
+        .loop_count(LoopCount::Infinite)
+        .landing_color(BLUE)
+        .build();
     assert!(matches!(result, Err(SequenceError::CapacityExceeded)));
 }
 
 #[test]
 fn loop_boundaries_transition_at_exact_step_durations() {
     // BEHAVIOR: Steps transition precisely at duration boundaries (critical for timing accuracy)
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Finite(2))
         .landing_color(BLUE)
         .build()
@@ -683,15 +645,11 @@ fn loop_boundaries_transition_at_exact_step_durations() {
 
 #[test]
 fn sequence_with_mixed_transition_styles_works_correctly() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Linear)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .step(YELLOW, 100, TransitionStyle::Linear)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -717,11 +675,9 @@ fn sequence_with_mixed_transition_styles_works_correctly() {
 #[test]
 fn linear_interpolation_works_correctly_at_step_boundaries() {
     // Test that interpolation works correctly at boundaries
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::Linear)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
@@ -745,9 +701,8 @@ fn linear_interpolation_works_correctly_at_step_boundaries() {
 
 #[test]
 fn single_step_infinite_sequence_works_correctly() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 1000, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
@@ -766,10 +721,9 @@ fn single_step_infinite_sequence_works_correctly() {
 #[test]
 fn ease_in_transition_accelerates() {
     // BEHAVIOR: EaseIn starts slow and accelerates (quadratic: t²)
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::EaseIn)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -783,10 +737,9 @@ fn ease_in_transition_accelerates() {
 #[test]
 fn ease_out_transition_decelerates() {
     // BEHAVIOR: EaseOut starts fast and decelerates (quadratic: t * (2 - t))
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::EaseOut)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -800,10 +753,9 @@ fn ease_out_transition_decelerates() {
 #[test]
 fn ease_in_out_transition_symmetric() {
     // BEHAVIOR: EaseInOut is slow at both ends, fast in middle (S-curve)
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::EaseInOut)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -832,9 +784,8 @@ fn easing_transitions_return_continuous_timing() {
     ];
 
     for transition in test_cases {
-        let sequence = RgbSequence::<8>::builder()
+        let sequence = SequenceBuilder::<8>::new()
             .step(RED, 1000, transition)
-            .unwrap()
             .build()
             .unwrap();
 
@@ -857,10 +808,7 @@ fn zero_duration_with_easing_is_rejected() {
     ];
 
     for transition in test_cases {
-        let result = RgbSequence::<8>::builder()
-            .step(RED, 0, transition)
-            .unwrap()
-            .build();
+        let result = SequenceBuilder::<8>::new().step(RED, 0, transition).build();
 
         assert!(
             matches!(result, Err(SequenceError::ZeroDurationWithInterpolation)),
@@ -872,10 +820,9 @@ fn zero_duration_with_easing_is_rejected() {
 
 #[test]
 fn easing_works_with_start_color() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::EaseIn)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -889,13 +836,10 @@ fn easing_works_with_start_color() {
 
 #[test]
 fn easing_works_in_multi_step_sequences() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 1000, TransitionStyle::EaseOut)
-        .unwrap()
         .step(BLUE, 1000, TransitionStyle::EaseIn)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -918,11 +862,9 @@ fn easing_works_in_multi_step_sequences() {
 
 #[test]
 fn easing_loops_correctly() {
-    let sequence = RgbSequence::<8>::builder()
+    let sequence = SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::EaseIn)
-        .unwrap()
         .step(GREEN, 100, TransitionStyle::EaseOut)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
@@ -941,10 +883,9 @@ fn easing_loops_correctly() {
 const MAX_LOOP_MS: u32 = 1 << 31;
 
 /// A single held step of `loop_ms`, so the time into the step is the time into the loop.
-fn endless_hold(loop_ms: u32) -> RgbSequence<4> {
-    RgbSequence::<4>::builder()
+fn endless_hold(loop_ms: u32) -> RgbSequenceBuf<4> {
+    SequenceBuilder::<4>::new()
         .step(RED, loop_ms, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap()
@@ -952,18 +893,15 @@ fn endless_hold(loop_ms: u32) -> RgbSequence<4> {
 
 #[test]
 fn builder_accepts_a_loop_of_exactly_the_cap() {
-    let single = RgbSequence::<4>::builder()
+    let single = SequenceBuilder::<4>::new()
         .step(RED, MAX_LOOP_MS, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
     assert_eq!(single.loop_duration_ms(), MAX_LOOP_MS);
 
-    let split = RgbSequence::<4>::builder()
+    let split = SequenceBuilder::<4>::new()
         .step(RED, MAX_LOOP_MS / 2, TransitionStyle::Linear)
-        .unwrap()
         .step(GREEN, MAX_LOOP_MS / 2, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
     assert_eq!(split.loop_duration_ms(), MAX_LOOP_MS);
@@ -971,27 +909,22 @@ fn builder_accepts_a_loop_of_exactly_the_cap() {
 
 #[test]
 fn builder_rejects_a_loop_past_the_cap() {
-    let single = RgbSequence::<4>::builder()
+    let single = SequenceBuilder::<4>::new()
         .step(RED, MAX_LOOP_MS + 1, TransitionStyle::Step)
-        .unwrap()
         .build();
     assert!(matches!(single, Err(SequenceError::LoopTooLong)));
 
     // No single step is over the cap; only their sum is.
-    let split = RgbSequence::<4>::builder()
+    let split = SequenceBuilder::<4>::new()
         .step(RED, MAX_LOOP_MS / 2, TransitionStyle::Linear)
-        .unwrap()
         .step(GREEN, MAX_LOOP_MS / 2 + 1, TransitionStyle::Step)
-        .unwrap()
         .build();
     assert!(matches!(split, Err(SequenceError::LoopTooLong)));
 
     // A sum that overflows a u32 is past the cap too, not wrapped back under it.
-    let wrapping = RgbSequence::<4>::builder()
+    let wrapping = SequenceBuilder::<4>::new()
         .step(RED, u32::MAX, TransitionStyle::Step)
-        .unwrap()
         .step(GREEN, 2, TransitionStyle::Step)
-        .unwrap()
         .build();
     assert!(matches!(wrapping, Err(SequenceError::LoopTooLong)));
 }
@@ -1045,12 +978,10 @@ fn endless_loop_position_matches_a_64_bit_remainder_at_any_elapsed_time() {
 fn start_color_applies_to_the_first_loop_only_at_any_elapsed_time() {
     // BEHAVIOR: step 0 fades in from the start color on the first loop, and from the last
     // step's color on every later loop, however far from zero it lies
-    let sequence = RgbSequence::<4>::builder()
+    let sequence = SequenceBuilder::<4>::new()
         .start_color(BLACK)
         .step(RED, 1000, TransitionStyle::Linear)
-        .unwrap()
         .step(BLUE, 1000, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();
@@ -1075,11 +1006,9 @@ fn finite_sequence_longer_than_32_bits_completes_exactly_at_its_total() {
         (1_000_000, 5_000),
         (MAX_LOOP_MS, u32::MAX),
     ] {
-        let sequence = RgbSequence::<4>::builder()
+        let sequence = SequenceBuilder::<4>::new()
             .step(RED, loop_ms / 2, TransitionStyle::Step)
-            .unwrap()
             .step(GREEN, loop_ms / 2, TransitionStyle::Step)
-            .unwrap()
             .loop_count(LoopCount::Finite(count))
             .landing_color(BLUE)
             .build()
@@ -1098,4 +1027,130 @@ fn finite_sequence_longer_than_32_bits_completes_exactly_at_its_total() {
         assert_eq!(position.loop_index, count - 1);
         assert!(!position.is_complete);
     }
+}
+
+// Sequences built at compile time.
+
+static FADE_HOLD_FADE: RgbSequenceBuf<4> = SequenceBuilder::new()
+    .start_color(BLACK)
+    .step(RED, 400, TransitionStyle::EaseInOut)
+    .step(GREEN, 300, TransitionStyle::Step)
+    .step(BLUE, 200, TransitionStyle::Linear)
+    .loop_count(LoopCount::Finite(3))
+    .landing_color(YELLOW)
+    .build_const();
+
+#[test]
+fn static_sequence_evaluates_like_the_same_sequence_built_at_run_time() {
+    let built_at_run_time = SequenceBuilder::<4>::new()
+        .start_color(BLACK)
+        .step(RED, 400, TransitionStyle::EaseInOut)
+        .step(GREEN, 300, TransitionStyle::Step)
+        .step(BLUE, 200, TransitionStyle::Linear)
+        .loop_count(LoopCount::Finite(3))
+        .landing_color(YELLOW)
+        .build()
+        .unwrap();
+
+    // Read through the form without a capacity, as a sequencer does.
+    let built_at_compile_time: &RgbSequence = &FADE_HOLD_FADE;
+
+    assert_eq!(built_at_compile_time.step_count(), 3);
+    assert_eq!(built_at_compile_time.loop_duration_ms(), 900);
+    for elapsed in (0..=3000).step_by(7) {
+        assert_eq!(
+            built_at_compile_time.evaluate(elapsed),
+            built_at_run_time.evaluate(elapsed),
+            "at {elapsed} ms"
+        );
+    }
+}
+
+fn blink(base: Rgb, elapsed_ms: u64) -> Rgb {
+    if elapsed_ms % 1000 < 500 { base } else { BLACK }
+}
+
+fn every_frame(_elapsed_ms: u64) -> ServiceTiming {
+    ServiceTiming::Continuous
+}
+
+static BLINK: RgbSequenceBuf<0> = RgbSequenceBuf::from_function(RED, blink, every_frame);
+
+#[test]
+fn function_based_sequence_can_be_a_static() {
+    assert!(BLINK.is_function_based());
+    assert_eq!(BLINK.evaluate(100), (RED, ServiceTiming::Continuous));
+    assert_eq!(BLINK.evaluate(600), (BLACK, ServiceTiming::Continuous));
+    assert_eq!(BLINK.evaluate(1100), (RED, ServiceTiming::Continuous));
+}
+
+const SOLID: Result<RgbSequenceBuf<1>, SequenceError> = RgbSequenceBuf::solid(GREEN);
+
+#[test]
+fn solid_sequence_can_be_built_at_compile_time() {
+    let sequence = SOLID.unwrap();
+    assert_eq!(sequence.evaluate(0), (GREEN, ServiceTiming::Continuous));
+    assert_eq!(sequence.evaluate(1), (GREEN, ServiceTiming::Complete));
+}
+
+// `build_const()` panics with the broken rule's message, which in a `static` is the
+// compile error. Called at run time here so the message can be checked.
+
+#[test]
+#[should_panic(expected = "sequence must have at least one step")]
+fn build_const_panics_for_an_empty_sequence() {
+    let _ = SequenceBuilder::<4>::new().build_const();
+}
+
+#[test]
+#[should_panic(
+    expected = "zero-duration steps must use Step transition (interpolating transitions require non-zero duration)"
+)]
+fn build_const_panics_for_a_zero_duration_fade() {
+    let _ = SequenceBuilder::<4>::new()
+        .step(RED, 0, TransitionStyle::Linear)
+        .build_const();
+}
+
+#[test]
+#[should_panic(expected = "sequence capacity exceeded")]
+fn build_const_panics_when_capacity_is_exceeded() {
+    let _ = SequenceBuilder::<1>::new()
+        .step(RED, 100, TransitionStyle::Step)
+        .step(GREEN, 100, TransitionStyle::Step)
+        .build_const();
+}
+
+#[test]
+#[should_panic(
+    expected = "start_color only applies when first sequence step has TransitionStyle != Step"
+)]
+fn build_const_panics_for_a_start_color_before_a_step_transition() {
+    let _ = SequenceBuilder::<4>::new()
+        .start_color(BLACK)
+        .step(RED, 100, TransitionStyle::Step)
+        .build_const();
+}
+
+#[test]
+#[should_panic(
+    expected = "landing_color only applies to finite sequences (infinite loops never complete)"
+)]
+fn build_const_panics_for_a_landing_color_on_an_infinite_loop() {
+    let _ = SequenceBuilder::<4>::new()
+        .step(RED, 100, TransitionStyle::Step)
+        .loop_count(LoopCount::Infinite)
+        .landing_color(BLACK)
+        .build_const();
+}
+
+#[test]
+#[should_panic(
+    expected = "sequence loop must last at most 2^31 ms (step durations add up to more)"
+)]
+fn build_const_panics_for_a_loop_past_the_cap() {
+    let _ = SequenceBuilder::<4>::new()
+        .step(RED, MAX_LOOP_MS, TransitionStyle::Step)
+        .step(GREEN, 1, TransitionStyle::Step)
+        .build_const();
 }

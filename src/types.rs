@@ -56,7 +56,7 @@ pub struct SequenceStep {
 impl SequenceStep {
     /// Creates a new sequence step.
     #[inline]
-    pub fn new(color: Rgb, duration_ms: u32, transition: TransitionStyle) -> Self {
+    pub const fn new(color: Rgb, duration_ms: u32, transition: TransitionStyle) -> Self {
         Self {
             color,
             duration_ms,
@@ -92,7 +92,7 @@ pub enum SequenceError {
     /// Zero duration with interpolating transition.
     ZeroDurationWithInterpolation,
 
-    /// Sequence capacity exceeded.
+    /// More steps added than the builder's capacity `N`.
     CapacityExceeded,
 
     /// Start color set with first step using Step transition.
@@ -105,40 +105,34 @@ pub enum SequenceError {
     LoopTooLong,
 }
 
+impl SequenceError {
+    /// Describes the error in one sentence.
+    ///
+    /// A `const fn`, so that [`SequenceBuilder::build_const`](crate::SequenceBuilder::build_const)
+    /// can turn the error into a compile error that says what is wrong.
+    pub const fn message(&self) -> &'static str {
+        match self {
+            SequenceError::EmptySequence => "sequence must have at least one step",
+            SequenceError::ZeroDurationWithInterpolation => {
+                "zero-duration steps must use Step transition (interpolating transitions require non-zero duration)"
+            }
+            SequenceError::CapacityExceeded => "sequence capacity exceeded",
+            SequenceError::StartColorWithStepTransition => {
+                "start_color only applies when first sequence step has TransitionStyle != Step"
+            }
+            SequenceError::LandingColorWithInfiniteLoop => {
+                "landing_color only applies to finite sequences (infinite loops never complete)"
+            }
+            SequenceError::LoopTooLong => {
+                "sequence loop must last at most 2^31 ms (step durations add up to more)"
+            }
+        }
+    }
+}
+
 impl core::fmt::Display for SequenceError {
     /// Formats the error for display.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            SequenceError::EmptySequence => {
-                write!(f, "sequence must have at least one step")
-            }
-            SequenceError::ZeroDurationWithInterpolation => {
-                write!(
-                    f,
-                    "zero-duration steps must use Step transition (interpolating transitions require non-zero duration)"
-                )
-            }
-            SequenceError::CapacityExceeded => {
-                write!(f, "sequence capacity exceeded")
-            }
-            SequenceError::StartColorWithStepTransition => {
-                write!(
-                    f,
-                    "start_color only applies when first sequence step has TransitionStyle != Step"
-                )
-            }
-            SequenceError::LandingColorWithInfiniteLoop => {
-                write!(
-                    f,
-                    "landing_color only applies to finite sequences (infinite loops never complete)"
-                )
-            }
-            SequenceError::LoopTooLong => {
-                write!(
-                    f,
-                    "sequence loop must last at most 2^31 ms (step durations add up to more)"
-                )
-            }
-        }
+        f.write_str(self.message())
     }
 }

@@ -17,7 +17,7 @@ use stm32f0xx_hal::{
 use stm32f0::rgb_led::PwmRgbLed;
 
 use rgb_sequencer::{
-    BLACK, LoopCount, RgbSequence8, RgbSequencer8, ServiceTiming, TransitionStyle,
+    BLACK, LoopCount, RgbSequencer8, SequenceBuilder, ServiceTiming, TransitionStyle,
     colors::{degrees, hue},
 };
 
@@ -90,19 +90,13 @@ fn main() -> ! {
     let mut sequencer: RgbSequencer8<Led1> = RgbSequencer8::new(led_1);
 
     // Create a sequence
-    let sequence = RgbSequence8::builder()
-        .step(hue(degrees(60)), 0, TransitionStyle::Step)
-        .unwrap() // Yellow
-        .step(BLACK, 1000, TransitionStyle::Linear)
-        .unwrap() // Fade out
-        .step(hue(degrees(180)), 0, TransitionStyle::Step)
-        .unwrap() // Cyan
-        .step(BLACK, 1000, TransitionStyle::Linear)
-        .unwrap() // Fade out
-        .step(hue(degrees(300)), 0, TransitionStyle::Step)
-        .unwrap() // Purple
-        .step(BLACK, 1000, TransitionStyle::Linear)
-        .unwrap() // Fade out
+    let sequence = SequenceBuilder::<8>::new()
+        .step(hue(degrees(60)), 0, TransitionStyle::Step) // Yellow
+        .step(BLACK, 1000, TransitionStyle::Linear) // Fade out
+        .step(hue(degrees(180)), 0, TransitionStyle::Step) // Cyan
+        .step(BLACK, 1000, TransitionStyle::Linear) // Fade out
+        .step(hue(degrees(300)), 0, TransitionStyle::Step) // Purple
+        .step(BLACK, 1000, TransitionStyle::Linear) // Fade out
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap();

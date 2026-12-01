@@ -1,7 +1,7 @@
 use defmt::info;
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence8, SequencerAction8, SequencerCommand8,
-    ServiceTiming, TransitionStyle, WHITE,
+    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbSequence8, SequenceBuilder, SequencerAction8,
+    SequencerCommand8, ServiceTiming, TransitionStyle, WHITE,
 };
 
 use crate::blink_task::BLINK_COUNT_SIGNAL;
@@ -59,13 +59,10 @@ fn create_breathing_sequence() -> RgbSequence8 {
 
 /// Create a rainbow cycle sequence
 fn create_rainbow_sequence() -> RgbSequence8 {
-    RgbSequence8::builder()
+    SequenceBuilder::<8>::new()
         .step(RED, 4000, TransitionStyle::Linear)
-        .unwrap()
         .step(GREEN, 4000, TransitionStyle::Linear)
-        .unwrap()
         .step(BLUE, 4000, TransitionStyle::Linear)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap()
@@ -73,23 +70,15 @@ fn create_rainbow_sequence() -> RgbSequence8 {
 
 /// Create a police lights sequence
 fn create_police_sequence() -> RgbSequence8 {
-    RgbSequence8::builder()
+    SequenceBuilder::<8>::new()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLACK, 100, TransitionStyle::Step)
-        .unwrap()
         .step(RED, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLACK, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLACK, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLUE, 100, TransitionStyle::Step)
-        .unwrap()
         .step(BLACK, 100, TransitionStyle::Step)
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap()
