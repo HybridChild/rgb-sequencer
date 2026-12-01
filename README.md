@@ -32,7 +32,7 @@ rgb-sequencer = "0.3"
 ### Minimal Example
 ```rust
 use rgb_sequencer::{
-    Rgb, RgbSequencer8, RgbSequence8, RgbLed, ServiceTiming,
+    Rgb, RgbLed, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming,
     TransitionStyle, LoopCount, WHITE, BLACK
 };
 
@@ -49,21 +49,21 @@ impl RgbLed for MyLed {
     }
 }
 
-// 2. Create a blinking sequence. Durations are milliseconds. The 8 is the step
-//    capacity, fixed at compile time - this sequence uses two of the eight slots.
-let sequence = RgbSequence8::builder()
-    .step(WHITE, 500, TransitionStyle::Step).unwrap()  // White
-    .step(BLACK, 500, TransitionStyle::Step).unwrap()  // Off
-    .loop_count(LoopCount::Infinite)                   // Loop indefinitely
-    .build()
-    .unwrap();
+// 2. Define a blinking sequence. Durations are milliseconds, and the 2 is the
+//    number of steps. It is built at compile time and sits in flash; a broken
+//    rule, such as a fade with no duration, is a compile error.
+static BLINK: RgbSequenceBuf<2> = SequenceBuilder::new()
+    .step(WHITE, 500, TransitionStyle::Step)  // White
+    .step(BLACK, 500, TransitionStyle::Step)  // Off
+    .loop_count(LoopCount::Infinite)          // Loop indefinitely
+    .build_const();
 
-// 3. Create sequencer and start. millis() stands for your platform's clock:
-//    a u64 of milliseconds, passed in wherever time matters.
+// 3. Create sequencer and start. It borrows the static sequence. millis() stands
+//    for your platform's clock: a u64 of milliseconds, passed in wherever time matters.
 let led = MyLed { /* ... */ };
-let mut sequencer = RgbSequencer8::new(led);
+let mut sequencer = RgbSequencer::new(led);
 
-sequencer.load_and_start(sequence, millis()).unwrap();
+sequencer.load_and_start(&BLINK, millis()).unwrap();
 
 // 4. Service in your main loop and use timing hint for optimal sleep duration
 loop {
@@ -90,6 +90,8 @@ loop {
 - **[DESIGN.md](docs/DESIGN.md)** - How the animation mechanism works, and the reasons behind the design
 
 ## Memory Impact
+
+A sequence built at compile time is a `static` in flash, and a sequencer that plays it holds only a reference. A sequence built at run time is owned by its sequencer, which reserves RAM for the largest one it can hold. [FEATURES.md](docs/FEATURES.md#loading-sequences) lists the sizes.
 
 **Planning tool**: Use the [sizeof-calculator](tools/sizeof-calculator/README.md) to estimate RAM costs for different sequence capacities and LED types. Runs instantly on your host machine.
 
@@ -131,7 +133,7 @@ The reference binary drives a finite sequence built at run time and an endless o
 
 ### Timing
 
-CPU cycles per `service()` call, measured with the [benchmark tool](tools/benchmark/) at 50% through the last step — the worst case for the O(N) step search, where `N` is the sequence's step capacity:
+CPU cycles per `service()` call, measured with the [benchmark tool](tools/benchmark/) at 50% through the last step — the worst case for the step search, which is linear in the number of steps `N`:
 
 | Transition | M0+ N=4 | M0+ N=32 | M33F N=4 | M33F N=32 |
 |------------|--------:|---------:|---------:|----------:|
@@ -143,7 +145,7 @@ CPU cycles per `service()` call, measured with the [benchmark tool](tools/benchm
 
 RP2040 (Cortex-M0+, 125 MHz) and RP2350 (Cortex-M33F, 150 MHz). Full results in [rp2040_benchmarks.md](reports/rp2040_benchmarks.md) and [rp2350_benchmarks.md](reports/rp2350_benchmarks.md).
 
-Choose a transition style for how it looks, not what it costs: interpolating adds about 150 cycles over `Step` on the M0+ and about 60 on the M33F, and the four interpolating curves are within about 20 cycles of each other. Choose capacity for the sequence, not for speed: the step search is linear in `N` but costs about 11 cycles per step on the M0+ and 7 on the M33F, so `N=32` costs about 1.5× `N=4`.
+Choose a transition style for how it looks, not what it costs: interpolating adds about 150 cycles over `Step` on the M0+ and about 60 on the M33F, and the four interpolating curves are within about 20 cycles of each other. Choose the number of steps for the animation, not for speed: each step costs the search about 11 cycles on the M0+ and 7 on the M33F, so `N=32` costs about 1.5× `N=4`, and unused capacity costs nothing.
 
 ## License
 

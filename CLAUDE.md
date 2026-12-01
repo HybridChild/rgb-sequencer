@@ -43,7 +43,9 @@ Points that are easy to get wrong and that the feature guide does not spell out:
 
 - Clock readings are `u64` milliseconds passed in as `now`; durations are `u32` milliseconds. The sequencer never reads a clock, and nothing in the API takes a time type.
 - Function-based sequences use `N = 0`; there is no step storage to size.
-- Capacity `N` is a maximum, not an exact count. `step()` returns `SequenceError::CapacityExceeded` once `N` steps have been added.
+- Capacity `N` is a maximum, not an exact count. `step()` never fails: `build()` returns `SequenceError::CapacityExceeded` when more than `N` steps were added, and `build_const()` turns that into a compile error.
+- The builder infers `N` from the destination type, so it is written once, on the `static` or `let`. `SequenceBuilder::<N>::new()` is only for a builder nothing else names.
+- Constant sequences are `static`s built with `build_const()` and played by `RgbSequencer::new(led)` with `load(&STATIC)`. Owned storage (`RgbSequencer<L, RgbSequenceBuf<N>>`, `with_storage`, `load_owned`) is for sequences built at run time.
 - The library itself is float-free. A user-supplied effect function may use `f32` and `libm` - the constraint applies to `src/`.
 
 ---
@@ -51,7 +53,7 @@ Points that are easy to get wrong and that the feature guide does not spell out:
 ## Critical Constraints
 
 ### `no_std` Environment
-- **No heap allocation** - Use `heapless::Vec<T, N>` for sequences
+- **No heap allocation** - A sequence stores its steps in a fixed array, `RgbSequenceBuf<N>`; the library depends on nothing but `core`
 - **Fixed capacity at compile time** - Specify `N` in `RgbSequence<N>`
 - **Core dependencies only** - Check `default-features = false` for dependencies
 - **Tests are also `no_std`** - Maintain consistency across library and tests
@@ -69,15 +71,15 @@ Flash footprint measured with `tools/binary-analyzer` (`reports/binary_report.md
 **When providing guidance:**
 - Don't warn about easing costing more than Linear - the four interpolating curves are within about 20 cycles of each other
 - Don't suggest Step transitions for performance - interpolating adds about 150 cycles on RP2040 and 60 on RP2350, about 1 µs
-- Capacity is cheap - the step search is O(N) at about 11 cycles per step on RP2040 (7 on RP2350), so N=32 costs about 1.5x N=4. Size `N` for the sequence, not for speed
+- Capacity is free at run time - the step search walks only the steps in use, at about 11 cycles per step on RP2040 (7 on RP2350), so 32 steps cost about 1.5x 4 steps. Size `N` for the sequence, not for speed
 - Avoid speculative performance claims; the files in `reports/` hold real numbers, use them
 
 ### Static Allocation & Zero-Copy
 
-- **Compile-time capacity** - `RgbSequence<N>` where `N` is max steps
-- **Step-based**: Stores steps in `heapless::Vec<SequenceStep, N>`
+- **One struct, two forms** - `RgbSequenceBuf<N>` holds up to `N` steps in an array; `RgbSequence` is the same struct unsized, and everything downstream takes `&RgbSequence`
+- **Statics in flash** - Every builder method is a `const fn`, so a constant sequence is a `static` and nothing builds it at start-up
+- **Borrowed or owned** - `RgbSequencer<L>` borrows a `&'static RgbSequence`; `RgbSequencer<L, RgbSequenceBuf<N>>` can also own a sequence built at run time
 - **Function-based**: Zero storage (`N=0`), generates colors on-demand
-- **Stack-based** - Sequences live on stack or as statics
 
 ### Color Handling
 
@@ -105,27 +107,28 @@ The reasons for these rules are in the Color and Arithmetic sections of [docs/DE
 // WRONG
 fn create_sequence() -> Vec<SequenceStep> { }
 
-// RIGHT
-fn create_sequence() -> heapless::Vec<SequenceStep, 8> { }
+// RIGHT - a fixed capacity, built at compile time where the steps are constant
+static SEQUENCE: RgbSequenceBuf<8> = SequenceBuilder::new() /* ... */ .build_const();
+fn create_sequence(color: Rgb) -> Result<RgbSequenceBuf<8>, SequenceError> { }
 ```
 
 ### ❌ Mismatched Capacity
 ```rust
-// WRONG - Returns SequenceError::CapacityExceeded
-let sequence = RgbSequence::<3>::builder()
-    .step(color1, dur1, TransitionStyle::Step)?
-    .step(color2, dur2, TransitionStyle::Step)?
-    .step(color3, dur3, TransitionStyle::Step)?
-    .step(color4, dur4, TransitionStyle::Step)?  // 4 steps, capacity 3!
-    .build()?;  // Previous step() call will error
+// WRONG - compile error here; build() would return SequenceError::CapacityExceeded
+static SEQUENCE: RgbSequenceBuf<3> = SequenceBuilder::new()
+    .step(color1, dur1, TransitionStyle::Step)
+    .step(color2, dur2, TransitionStyle::Step)
+    .step(color3, dur3, TransitionStyle::Step)
+    .step(color4, dur4, TransitionStyle::Step)  // 4 steps, capacity 3!
+    .build_const();
 
 // RIGHT
-let sequence = RgbSequence::<4>::builder()  // Capacity covers the steps added
-    .step(color1, dur1, TransitionStyle::Step)?
-    .step(color2, dur2, TransitionStyle::Step)?
-    .step(color3, dur3, TransitionStyle::Step)?
-    .step(color4, dur4, TransitionStyle::Step)?
-    .build()?;
+static SEQUENCE: RgbSequenceBuf<4> = SequenceBuilder::new()  // Capacity covers the steps added
+    .step(color1, dur1, TransitionStyle::Step)
+    .step(color2, dur2, TransitionStyle::Step)
+    .step(color3, dur3, TransitionStyle::Step)
+    .step(color4, dur4, TransitionStyle::Step)
+    .build_const();
 ```
 
 ### ❌ Zero-Duration with Interpolating Transitions
@@ -195,7 +198,7 @@ Rgb::new(65535, 32896, 16448)
 ### Test Organization
 
 Tests are organized as **integration tests** in the `tests/` directory:
-- `tests/sequence_tests.rs`: Tests for sequence validation, evaluation, looping
+- `tests/sequence_tests.rs`: Tests for sequence building at run time and compile time, validation, evaluation, looping
 - `tests/sequencer_tests.rs`: Tests for state machine, timing, operations
 - `tests/color_tests.rs`: Tests for the `Rgb` color type
 - `tests/colors_tests.rs`: Tests for HSV color conversion helpers
@@ -203,6 +206,8 @@ Tests are organized as **integration tests** in the `tests/` directory:
 - `tests/common/mod.rs`: Shared test infrastructure (mocks, helpers, constants)
 
 This organization keeps source files clean and provides true black-box testing of the public API. **`src/` contains no `#[cfg(test)]` blocks, and none should be added.**
+
+The one exception to `tests/` is a `compile_fail` doctest on `build_const()`, which checks that a `static` breaking a rule does not compile; nothing in `tests/` can observe a compile error. Each rule's panic sentence is tested from `tests/` by calling `build_const()` at run time with `#[should_panic(expected = "...")]`. Doc examples are not otherwise doctests.
 
 Private internals are still covered, by reaching them through the public API rather than by exposing them; the Verification section of [docs/DESIGN.md](docs/DESIGN.md) shows how for the easing curves and the loop remainder. Reach for that pattern before concluding something "can only be unit-tested in-file".
 
@@ -258,6 +263,7 @@ cargo test --test sequencer_tests # Run sequencer tests only
 cargo test --test color_tests     # Run Rgb color type tests only
 cargo test --test colors_tests    # Run HSV helper tests only
 cargo test --test easing_tests    # Run transition curve tests only
+cargo test --doc                  # Run the build_const() compile_fail doctest only
 ```
 
 ---
@@ -315,8 +321,8 @@ src/
 ├── colors.rs       # Integer HSV helpers
 ├── fixed.rs        # Q0.15 fixed-point primitives (private)
 ├── types.rs        # TransitionStyle, LoopCount, SequenceStep, errors
-├── sequence.rs     # RgbSequence, SequenceBuilder, evaluation logic
-├── sequencer.rs    # RgbSequencer, state machine, LED control
+├── sequence.rs     # RgbSequence, RgbSequenceBuf, const fn SequenceBuilder, evaluation logic
+├── sequencer.rs    # RgbSequencer, NoStorage, state machine, LED control
 └── command.rs      # SequencerAction, SequencerCommand for routing
 
 docs/

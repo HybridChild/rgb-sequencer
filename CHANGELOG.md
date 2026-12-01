@@ -36,6 +36,23 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
 | `RgbSequence<4>` | 120 B | 104 B |
 | `RgbSequencer<_, 4>` (3 B LED) | 176 B | 136 B |
 
+Sequences can be built at compile time. Every builder method is a `const fn`, so a constant sequence is a `static` in flash, with no RAM and no code at start-up to build it, and a rule it breaks is a compile error. A sequencer borrows a `&'static RgbSequence`, so several sequencers playing one animation share one copy. A sequence built at run time is owned by a sequencer given storage for it. Capacity is chosen per sequence, and evaluation is compiled once for every capacity. [docs/DESIGN.md](docs/DESIGN.md#sequences-in-rust) gives the reasons.
+
+Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). The firmware's endless sequence becomes a `static`, and its finite one is still built at run time:
+
+| Target | Before | Same firmware, after | Endless sequence a `static` |
+|--------|--------|----------------------|-----------------------------|
+| `thumbv6m-none-eabi` (Cortex-M0/M0+) | 3256 B | 3032 B | **2948 B** |
+| `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 2756 B | 2528 B | **2448 B** |
+
+RAM on `thumbv6m-none-eabi` with a 3 B LED. Owned sequences cost what they did, and borrowing ones cost a reference:
+
+| | Before | After |
+|-|--------|-------|
+| Sequencer, 8 steps | `RgbSequencer8<L>`: 168 B | borrowing `RgbSequencer<L>`: 40 B; owning `RgbSequencer<L, RgbSequenceBuf<8>>`: 168 B |
+| Command, 8 steps | `SequencerCommand8<u8>`: 140 B | `SequencerCommand<u8>`: 16 B; with `RgbSequenceBuf<8>`: 140 B |
+| Constant 2-step sequence | `RgbSequence<2>` in RAM: 64 B | `static RgbSequenceBuf<2>` in flash: 64 B |
+
 ### Breaking
 
 - **Constructing a sequencer** takes only the LED.
@@ -124,11 +141,60 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
 
 - **`SequencerError::NoSequenceLoaded`** is removed. No call could return it: every state but `Idle` holds a sequence, and each call refuses `Idle` with `InvalidState`.
 
+- **Building a sequence** starts from `SequenceBuilder::new()`, which takes its capacity from the destination's type. `step()` returns the builder, and `build()` checks every rule, `CapacityExceeded` first. `RgbSequence::builder()` is removed.
+
+  ```rust
+  // Before
+  let sequence = RgbSequence8::builder()
+      .step(RED, 500, TransitionStyle::Step)?
+      .build()?;
+  // After, at compile time
+  static SEQUENCE: RgbSequenceBuf<1> = SequenceBuilder::new()
+      .step(RED, 500, TransitionStyle::Step)
+      .build_const();
+  // After, at run time
+  let sequence: RgbSequenceBuf<8> = SequenceBuilder::new()
+      .step(RED, 500, TransitionStyle::Step)
+      .build()?;
+  ```
+
+- **`RgbSequence<N>`** is `RgbSequenceBuf<N>`. `RgbSequence` is the same struct without the capacity, taken as `&RgbSequence` by everything that plays a sequence, and `current_sequence()` returns `Option<&RgbSequence>`. `from_function` and `solid` are `const fn` on `RgbSequenceBuf<N>`.
+
+  ```rust
+  // Before
+  let breathing = RgbSequence::<0>::from_function(WHITE, breathe, continuous);
+  // After
+  static BREATHING: RgbSequenceBuf<0> = RgbSequenceBuf::from_function(WHITE, breathe, continuous);
+  ```
+
+- **`load` and `load_and_start`** borrow a `&'static RgbSequence`. A sequence built at run time goes to a sequencer with storage for it, through `load_owned` and `load_owned_and_start`.
+
+  ```rust
+  // Before
+  let mut sequencer = RgbSequencer8::new(led);
+  sequencer.load_and_start(sequence, millis())?;
+  // After, borrowing a static
+  let mut sequencer = RgbSequencer::new(led);
+  sequencer.load_and_start(&SEQUENCE, millis())?;
+  // After, owning a sequence built at run time
+  let mut sequencer: RgbSequencer<_, RgbSequenceBuf<8>> = RgbSequencer::with_storage(led);
+  sequencer.load_owned_and_start(sequence, millis())?;
+  ```
+
+- **`RgbSequencer<L, N>`, `SequencerAction<N>` and `SequencerCommand<Id, N>`** are `RgbSequencer<L, S>`, `SequencerAction<S>` and `SequencerCommand<Id, S>`, where `S` is the storage for an owned sequence and defaults to `NoStorage`. `SequencerAction::Load` carries a `&'static RgbSequence`, and `LoadOwned` carries a sequence by value.
+
+- **`into_parts()`** returns the sequence only if the sequencer owned it.
+
+- **The aliases** `RgbSequence4/8/16`, `RgbSequencer4/8/16<L>`, `SequencerAction4/8/16` and `SequencerCommand4/8/16<Id>` are removed. Capacity is written per sequence, as `RgbSequenceBuf<N>`.
+
 ### Added
 
 - `SequenceError::LoopTooLong`, returned by `build()` when a loop lasts more than 2^31 ms (24.8 days).
 - `PartialOrd` and `Ord` on `ServiceTiming`, ordered by urgency, so the hint for several LEDs is the `min` of theirs.
 - `docs/DESIGN.md`, the animation mechanism and the reasons behind the design.
+- `SequenceBuilder::build_const()`, which builds a `static` and turns a broken rule into a compile error, and `SequenceError::message()`, the rule's sentence as a `const fn`.
+- `RgbSequencer::with_storage`, `load_owned`, `load_owned_and_start`, `SequencerAction::LoadOwned` and `NoStorage`.
+- `SequenceStep::new` is a `const fn`.
 
 ### Changed
 
@@ -137,6 +203,8 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
 - The binary analyzer fails if a 64-bit divide or soft-float routine is linked, and CI builds the benchmarks. Tool reports are tracked in `reports/`.
 - `examples/rp-pico` no longer depends on `fugit`.
 - Steps are indexed as a slice, so heapless 0.9.4, whose `Vec` indexing size-optimised builds keep out of line, no longer adds 152 B of flash on `thumbv6m-none-eabi` and 132 B on `thumbv7em-none-eabihf`.
+- The library no longer depends on `heapless`.
+- The examples build their constant sequences as `static`s, and the Embassy examples send references to them through their channels.
 
 ## [0.3.0] - 2026-08-01
 

@@ -2,9 +2,9 @@
 
 ## Sequences and Sequencers
 
-An `RgbSequence` describes an animation: a list of color waypoints with durations and transition styles, or a function that computes color from elapsed time. It holds no state and touches no hardware.
+An `RgbSequence` describes an animation: a list of color waypoints with durations and transition styles, or a function that computes color from elapsed time. It holds no state and touches no hardware. A sequence known at compile time is a `static` in flash.
 
-An `RgbSequencer` runs one. It owns an LED, holds the state machine and the global brightness, and evaluates the loaded sequence each time you call `service(now)`. A sequence is `Clone`, so the same description can be loaded into several sequencers driving different LEDs.
+An `RgbSequencer` runs one. It owns an LED, holds the state machine and the global brightness, and evaluates the loaded sequence each time you call `service(now)`. It borrows a `static` sequence, so several sequencers driving different LEDs can play the same one, or owns a sequence built at run time; see [Loading Sequences](#loading-sequences).
 
 ## Table of Contents
 
@@ -12,6 +12,7 @@ An `RgbSequencer` runs one. It owns an LED, holds the state machine and the glob
 - [Step-Based Sequences](#step-based-sequences)
 - [Choosing Sequence Capacity](#choosing-sequence-capacity)
 - [Function-Based Sequences](#function-based-sequences)
+- [Loading Sequences](#loading-sequences)
 - [Colors](#colors)
 - [Predefined Colors](#predefined-colors)
 - [State Machine](#state-machine)
@@ -40,12 +41,31 @@ Step-based sequences define animations as a series of color waypoints with expli
 
 ### Basic Step Construction
 
+Every builder method is a `const fn`, so a sequence whose steps are known at compile time is a `static`. The compiler builds it, it sits in flash, and no code runs at start-up to create it:
+
 ```rust
-let sequence = RgbSequence::builder()
-    .step(RED, 1000, TransitionStyle::Step)?
-    .step(GREEN, 500, TransitionStyle::Linear)?
+static RED_THEN_GREEN: RgbSequenceBuf<2> = SequenceBuilder::new()
+    .step(RED, 1000, TransitionStyle::Step)
+    .step(GREEN, 500, TransitionStyle::Linear)
+    .build_const();
+```
+
+A sequence that breaks a rule fails to compile, and the rule is the error:
+
+```text
+error[E0080]: evaluation panicked: zero-duration steps must use Step transition (interpolating transitions require non-zero duration)
+```
+
+A sequence built from values known only at run time, such as configuration, input or another LED's color, uses `build()`, which returns a broken rule as a `SequenceError`:
+
+```rust
+let fade: RgbSequenceBuf<1> = SequenceBuilder::new()
+    .start_color(current)
+    .step(picked, 500, TransitionStyle::Linear)
     .build()?;
 ```
+
+`step()` never fails. Every rule, including [capacity](#choosing-sequence-capacity), is checked when the sequence is built.
 
 ### Transition Styles
 
@@ -62,28 +82,28 @@ let sequence = RgbSequence::builder()
 For steps with `TransitionStyle::Step`, setting zero-duration is allowed and serves as a color waypoint:
 
 ```rust
-let sequence = RgbSequence::builder()
-    .step(YELLOW, 0, TransitionStyle::Step)?       // Yellow waypoint
-    .step(BLACK, 1000, TransitionStyle::Linear)?   // Fade to black
+static YELLOW_FLASH: RgbSequenceBuf<2> = SequenceBuilder::new()
+    .step(YELLOW, 0, TransitionStyle::Step)       // Yellow waypoint
+    .step(BLACK, 1000, TransitionStyle::Linear)   // Fade to black
     .loop_count(LoopCount::Infinite)
-    .build()?;
+    .build_const();
 ```
 
 This creates a sequence that on each loop iteration, will jump to yellow and then smoothly transition to black (off).
 
-Zero-duration steps with `TransitionStyle != Step` are invalid and will be rejected during sequence building.
+Zero-duration steps with `TransitionStyle != Step` are invalid and are rejected when the sequence is built.
 
 ### Start Color for Smooth Entry
 
 The `start_color()` method allows you to define a color to interpolate from at the very beginning of the sequence.
 
 ```rust
-let sequence = RgbSequence::builder()
+static RED_BLUE: RgbSequenceBuf<2> = SequenceBuilder::new()
     .start_color(BLACK)  // Start from black
-    .step(RED, 2000, TransitionStyle::Linear)?  // Fade to red
-    .step(BLUE, 2000, TransitionStyle::Linear)?  // Fade to blue
+    .step(RED, 2000, TransitionStyle::Linear)  // Fade to red
+    .step(BLUE, 2000, TransitionStyle::Linear)  // Fade to blue
     .loop_count(LoopCount::Infinite)
-    .build()?;
+    .build_const();
 ```
 
 **Behavior:**
@@ -99,12 +119,12 @@ Useful for creating smooth entry animations from current color into new looping 
 For finite sequences, you can specify a `landing_color` to display after all loops complete:
 
 ```rust
-let sequence = RgbSequence::builder()
-    .step(RED, 500, TransitionStyle::Step)?
-    .step(GREEN, 500, TransitionStyle::Step)?
+static BLINK_THEN_BLUE: RgbSequenceBuf<2> = SequenceBuilder::new()
+    .step(RED, 500, TransitionStyle::Step)
+    .step(GREEN, 500, TransitionStyle::Step)
     .loop_count(LoopCount::Finite(3))
     .landing_color(BLUE)  // Turn blue when done
-    .build()?;
+    .build_const();
 ```
 
 **Behavior:** The sequence blinks red/green 3 times then turns blue and stays blue.
@@ -130,50 +150,26 @@ Control how many times a sequence repeats:
 
 ## Choosing Sequence Capacity
 
-Sequences use a const generic parameter `N` to determine maximum step capacity at compile time. `N = 0` is allowed for sequencers that can only hold function-based sequences.
+`RgbSequenceBuf<N>` has room for `N` steps, at 12 bytes each, and `N` is a maximum. For a `static`, write the exact count, since every slot is flash. A sequence built at run time needs `N` large enough for the most steps it can be given; `build()` returns `SequenceError::CapacityExceeded` if more are added. Function-based sequences have no steps and use `N = 0`.
 
-For convenience, the library provides type aliases for common sizes:
+The builder takes its capacity from the destination's type, so `N` is written once. Name it on the builder only where nothing else does:
 
-**Type Aliases:**
 ```rust
-// Sequences
-RgbSequence4    // Up to 4 steps
-RgbSequence8    // Up to 8 steps
-RgbSequence16   // Up to 16 steps
+static RAINBOW: RgbSequenceBuf<3> = SequenceBuilder::new()  // N from the static
+    .step(RED, 4000, TransitionStyle::Linear)
+    .step(GREEN, 4000, TransitionStyle::Linear)
+    .step(BLUE, 4000, TransitionStyle::Linear)
+    .loop_count(LoopCount::Infinite)
+    .build_const();
 
-// Sequencers, generic over the LED type
-RgbSequencer4<L>    // Up to 4 steps
-RgbSequencer8<L>    // Up to 8 steps
-RgbSequencer16<L>   // Up to 16 steps
+let mut builder = SequenceBuilder::<32>::new();  // N named on the builder
+for (color, duration_ms) in waypoints {
+    builder = builder.step(color, duration_ms, TransitionStyle::Linear);
+}
+let sequence = builder.build()?;
 ```
 
-**Guidelines:**
-- **4 steps**: Simple patterns (blink, pulse, 2-3 color cycles)
-- **8 steps**: Most animations (multi-color sequences, basic effects)
-- **16 steps**: Complex sequences (rainbow cycles, elaborate shows)
-- **17+ steps**: Use explicit `RgbSequence<N>` — e.g. for data-driven animations
-- **0 steps**: Function-based sequences (`RgbSequence<0>`) - no step storage needed
-
-**Examples:**
-```rust
-// Using type alias for step-based sequence
-let sequence = RgbSequence4::builder()
-    .step(RED, 500, TransitionStyle::Linear)?
-    .step(BLUE, 500, TransitionStyle::Linear)?
-    .build()?;
-
-// Function-based sequence needs no step storage
-let sequence = RgbSequence::<0>::from_function(
-    WHITE,
-    breathing_effect,
-    continuous_timing,
-);
-
-// Custom capacity for elaborate sequences
-let sequence = RgbSequence::<32>::builder()
-    // ... 32 color steps
-    .build()?;
-```
+Everything that plays a sequence takes `&RgbSequence`, the same struct with the capacity erased, and `&RgbSequenceBuf<N>` coerces to it. Sequences of different capacities load into the same sequencer and pass to the same functions, and unused capacity costs no `service()` time: the step search walks only the steps in use.
 
 ## Function-Based Sequences
 
@@ -201,12 +197,9 @@ fn continuous_timing(_elapsed_ms: u64) -> ServiceTiming {
     ServiceTiming::Continuous  // Update every frame
 }
 
-// Create sequence
-let sequence = RgbSequence::from_function(
-    WHITE,
-    breathing_effect,
-    continuous_timing,
-);
+// Create sequence: from_function is a const fn, so this is a static too
+static BREATHING: RgbSequenceBuf<0> =
+    RgbSequenceBuf::from_function(WHITE, breathing_effect, continuous_timing);
 ```
 
 ### The Two Functions
@@ -224,17 +217,11 @@ This design allows the same function to be reused with different base colors:
 
 ```rust
 // Same function, different colors
-let red_pulse = RgbSequence::from_function(
-    RED,
-    breathing_effect,
-    continuous_timing,
-);
+static RED_PULSE: RgbSequenceBuf<0> =
+    RgbSequenceBuf::from_function(RED, breathing_effect, continuous_timing);
 
-let blue_pulse = RgbSequence::from_function(
-    BLUE,
-    breathing_effect,
-    continuous_timing,
-);
+static BLUE_PULSE: RgbSequenceBuf<0> =
+    RgbSequenceBuf::from_function(BLUE, breathing_effect, continuous_timing);
 ```
 
 #### 2. Timing Function: `fn(u64) -> ServiceTiming`
@@ -286,13 +273,10 @@ fn fire_flicker(base: Rgb, elapsed_ms: u64) -> Rgb {
     base.scale((brightness * 65535.0) as u16)
 }
 
-let orange = Rgb::from_u8(255, 102, 0);
+const ORANGE: Rgb = Rgb::from_u8(255, 102, 0);
 
-let flame = RgbSequence::from_function(
-    orange,
-    fire_flicker,
-    continuous_timing,
-);
+static FLAME: RgbSequenceBuf<0> =
+    RgbSequenceBuf::from_function(ORANGE, fire_flicker, continuous_timing);
 ```
 
 ### Step-based vs. Function-based Sequences
@@ -305,6 +289,44 @@ Use step-based sequences when:
 Use function-based sequences when:
 - Your color patterns don't fit into discrete steps
 - Your animation depends on complex calculations
+
+## Loading Sequences
+
+A sequencer plays a sequence it borrows or one it owns.
+
+**Borrowed.** `load(&'static RgbSequence)` takes a reference, usually to a `static`. The sequencer stores only the reference, so any number of sequencers can play the same `static`.
+
+```rust
+let mut sequencer = RgbSequencer::new(led);
+sequencer.load_and_start(&RAINBOW, millis())?;
+```
+
+**Owned.** A sequence built at run time cannot be a `static`, so the sequencer holds it by value, in storage named by its second type parameter. `with_storage` creates a sequencer with that room, and `load_owned` moves a sequence into it:
+
+```rust
+let mut sequencer: RgbSequencer<_, RgbSequenceBuf<1>> = RgbSequencer::with_storage(led);
+
+let fade = SequenceBuilder::new()
+    .start_color(sequencer.current_color())
+    .step(picked, 1000, TransitionStyle::Linear)
+    .build()?;
+sequencer.load_owned_and_start(fade, millis())?;
+
+sequencer.load(&RAINBOW);  // An owning sequencer can still borrow
+```
+
+`RgbSequencer::new(led)` and `RgbSequencer::with_epsilon(led, epsilon)` create a sequencer that only borrows. `into_parts()` returns the LED and the owned sequence, if one is loaded; a borrowed sequence stays with its owner.
+
+Memory on a 32-bit target (thumbv6m) with a three-byte LED:
+
+| Type | Size |
+|------|------|
+| `RgbSequenceBuf<N>` | 40 B + 12 B per step |
+| `RgbSequencer<L>`, borrows only | 40 B |
+| `RgbSequencer<L, RgbSequenceBuf<4>>` | 120 B |
+| `RgbSequencer<L, RgbSequenceBuf<8>>` | 168 B |
+
+A `static` sequence costs flash only. A sequencer that owns its sequence costs RAM for the largest one it can hold, so give it owned storage only for sequences built at run time.
 
 ## Colors
 
@@ -349,11 +371,11 @@ The library provides constants for common colors:
 ```rust
 use rgb_sequencer::{RED, GREEN, BLUE};
 
-let sequence = RgbSequence::builder()
-    .step(RED, 500, TransitionStyle::Step)?
-    .step(GREEN, 500, TransitionStyle::Step)?
-    .step(BLUE, 500, TransitionStyle::Step)?
-    .build()?;
+static RGB_CYCLE: RgbSequenceBuf<3> = SequenceBuilder::new()
+    .step(RED, 500, TransitionStyle::Step)
+    .step(GREEN, 500, TransitionStyle::Step)
+    .step(BLUE, 500, TransitionStyle::Step)
+    .build_const();
 ```
 
 **Available Constants:**
@@ -387,7 +409,7 @@ The sequencer implements a state machine that validates operation preconditions 
 
 | Method         | Required State                     | Result State            | Updates LED? |
 |----------------|------------------------------------|-------------------------|--------------|
-| `load()`       | Any                                | `Loaded`                | No           |
+| `load()`, `load_owned()` | Any                      | `Loaded`                | No           |
 | `start(now)`   | `Loaded`                           | `Running`               | No*          |
 | `service(now)` | `Running`                          | `Running` or `Complete` | Yes          |
 | `pause(now)`   | `Running`                          | `Paused`                | No           |
@@ -449,9 +471,9 @@ The `service()` method is the heart of the sequencer. It calculates the appropri
 
 ```rust
 let led = MyLed::new();
-let mut sequencer = RgbSequencer8::new(led);
+let mut sequencer = RgbSequencer::new(led);
 
-sequencer.load(traffic_light_sequence());
+sequencer.load(&TRAFFIC_LIGHT);
 sequencer.start(millis()).unwrap();
 
 loop {
@@ -496,7 +518,7 @@ The color shown is the color for `now`, so `service()` needs no precise schedule
 Pausing freezes the playback position, and resuming continues from it, as if the pause never occurred.
 
 ```rust
-sequencer.load(rainbow_sequence);
+sequencer.load(&RAINBOW);
 sequencer.start(millis())?;
 
 loop {
@@ -527,8 +549,8 @@ A global `brightness` can be set for each individual sequencer, which allows you
 ### Basic Usage
 
 ```rust
-let mut sequencer = RgbSequencer8::new(led);
-sequencer.load(sequence);
+let mut sequencer = RgbSequencer::new(led);
+sequencer.load(&RAINBOW);
 
 // Set brightness to 50%
 sequencer.set_brightness(32768);
@@ -563,7 +585,7 @@ Use cases:
 
 ## Multi-LED Control
 
-The library supports multiple patterns for controlling multiple LEDs independently. Each sequencer owns its LED. Read the clock once per frame and pass the same `now` to every sequencer, so they stay exactly in sync.
+The library supports multiple patterns for controlling multiple LEDs independently. Each sequencer owns its LED, and sequencers playing the same `static` share one copy of it. Read the clock once per frame and pass the same `now` to every sequencer, so they stay exactly in sync.
 
 `ServiceTiming` orders by urgency, `Continuous` < `Delay` (shortest first) < `Complete`, so the hint for several LEDs is the `min` of theirs.
 
@@ -572,11 +594,11 @@ The library supports multiple patterns for controlling multiple LEDs independent
 The simplest approach—create a sequencer for each LED:
 
 ```rust
-let mut sequencer_1 = RgbSequencer8::new(led_1);
-let mut sequencer_2 = RgbSequencer8::new(led_2);
+let mut sequencer_1 = RgbSequencer::new(led_1);
+let mut sequencer_2 = RgbSequencer::new(led_2);
 
-sequencer_1.load(rainbow_sequence);
-sequencer_2.load(pulse_sequence);
+sequencer_1.load(&RAINBOW);
+sequencer_2.load(&RED_PULSE);
 
 let now = millis();
 sequencer_1.start(now)?;
@@ -626,7 +648,7 @@ impl<'d> RgbLed for AnyLed<'d> {
 }
 
 // Now all sequencers have the same type and can be stored together!
-let mut sequencers: Vec<RgbSequencer8<AnyLed>, 4> = Vec::new();
+let mut sequencers: Vec<RgbSequencer<AnyLed>, 4> = Vec::new();
 
 assert!(sequencers.push(RgbSequencer::new(AnyLed::Tim1(led_1))).is_ok());
 assert!(sequencers.push(RgbSequencer::new(AnyLed::Tim3(led_2))).is_ok());
@@ -634,7 +656,7 @@ assert!(sequencers.push(RgbSequencer::new(AnyLed::Tim3(led_2))).is_ok());
 // Access individual LEDs by index
 let now = millis();
 for (i, sequencer) in sequencers.iter_mut().enumerate() {
-    sequencer.load(get_sequence_for_led(i));
+    sequencer.load(sequence_for_led(i));  // &'static RgbSequence
     sequencer.start(now)?;
 }
 ```
@@ -675,16 +697,17 @@ Use `Id` in multi-LED scenarios. `Id` is a generic so you can use any identifier
 
 ### Core Concept
 
-The `SequencerCommand<Id, N>` type packages an action with a target identifier:
+The `SequencerCommand<Id, S>` type packages an action with a target identifier:
 
 ```rust
-pub struct SequencerCommand<Id, const N: usize> {
+pub struct SequencerCommand<Id, S = NoStorage> {
     pub led_id: Id,
-    pub action: SequencerAction<N>,
+    pub action: SequencerAction<S>,
 }
 
-pub enum SequencerAction<const N: usize> {
-    Load(RgbSequence<N>),
+pub enum SequencerAction<S = NoStorage> {
+    Load(&'static RgbSequence),
+    LoadOwned(S),
     Start,
     Stop,
     Pause,
@@ -703,19 +726,9 @@ if let Err(e) = sequencer.handle_action(command.action, Instant::now().as_millis
 
 `handle_action` takes `now` because `Start`, `Pause`, `Resume` and `Restart` need it; the other actions ignore it. Read the clock when the command is handled, not when it is sent, so time spent in the channel does not count.
 
-Both types carry the step capacity `N` of the sequence an action may load, and both have aliases for the [common capacities](#choosing-sequence-capacity):
+`Load` sends a reference to a `static`, so with the default storage, `NoStorage`, a command is small: 16 B for `SequencerCommand<u8>` on a 32-bit target. `LoadOwned` hands a sequence built at run time to a sequencer that owns its sequences. It needs the sequencer's storage type on the command, `SequencerCommand<Id, RgbSequenceBuf<N>>`, and every command then grows to that sequence's size: 140 B for `SequencerCommand<u8, RgbSequenceBuf<8>>`. With `NoStorage`, `LoadOwned` cannot be constructed.
 
-```rust
-SequencerAction4         // Up to 4 steps
-SequencerAction8         // Up to 8 steps
-SequencerAction16        // Up to 16 steps
-
-SequencerCommand4<Id>    // Up to 4 steps
-SequencerCommand8<Id>    // Up to 8 steps
-SequencerCommand16<Id>   // Up to 16 steps
-```
-
-See [Embassy examples](../examples/stm32f0-embassy/README.md) for complete implementations.
+See [Embassy examples](../examples/stm32f0-embassy/README.md) for complete implementations: `mode_switcher` sends statics, and `rainbow_capture` also sends a sequence built from a captured color.
 
 ## Querying Sequencer State
 

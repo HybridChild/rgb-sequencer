@@ -112,7 +112,7 @@ The first fade of all is the one place where the ring gives no answer, because o
 
 Two of the builder's rules follow from these shapes rather than from taste. A landing color on an endless sequence is rejected (`LandingColorWithInfiniteLoop`), because an endless sequence never completes and so never lands. A start color on a sequence whose first step is a `Step` is rejected (`StartColorWithStepTransition`), because a step that jumps has no fade for the start color to feed.
 
-A sequence with no length at all, in which every step is a zero-duration `Step` as `RgbSequence::solid` builds, has no loop to fold into. It shows its first step's color at elapsed time 0 and is complete as soon as any time has passed, showing its landing color or its last step's color, whatever its loop count.
+A sequence with no length at all, in which every step is a zero-duration `Step` as `RgbSequenceBuf::solid` builds, has no loop to fold into. It shows its first step's color at elapsed time 0 and is complete as soon as any time has passed, showing its landing color or its last step's color, whatever its loop count.
 
 #### Two kinds of sequence
 
@@ -124,9 +124,9 @@ Both kinds are asked the same question in the same shape: what color at this ela
 
 **`Rgb`** is a color: three `u16` channels running 0 to 65535. It knows nothing about time or hardware.
 
-**`RgbSequence`** is the description: either a list of steps with a loop count and optional start and landing colors, or a pair of functions with a base color. Given elapsed time, it returns a color and a timing hint. It holds no state and knows nothing of clocks, LEDs or brightness.
+**`RgbSequence`** is the description: either a list of steps with a loop count and optional start and landing colors, or a pair of functions with a base color. Given elapsed time, it returns a color and a timing hint. It holds no state and knows nothing of clocks, LEDs or brightness. `RgbSequenceBuf<N>` is the same description with room for `N` steps, which is what a builder produces and what a `static` holds.
 
-**`RgbSequencer`** is one LED's playback. It owns the LED and the loaded sequence, along with the lifecycle state, the origin or paused position, a brightness and a write-suppression threshold. It turns a clock reading into elapsed time, asks the sequence, and writes the answer to the LED.
+**`RgbSequencer`** is one LED's playback. It owns the LED, and borrows or owns the loaded sequence, along with the lifecycle state, the origin or paused position, a brightness and a write-suppression threshold. It turns a clock reading into elapsed time, asks the sequence, and writes the answer to the LED.
 
 **`RgbLed`** is your hardware, behind one method, `set_color`. Converting a 16-bit channel into a PWM duty, a WS2812 byte or a driver chip's register happens there.
 
@@ -174,25 +174,36 @@ Steps 2 to 5 are Part 1's lookup. They are a pure function of elapsed time, and 
 
 ### Sequences in Rust
 
-**Each `SequenceError` names a rule.** Sequences are built at run time, often from configuration or input, so `build()` reports a broken rule as a value rather than panicking, and each variant has a `Display` sentence.
+**Each `SequenceError` names a rule**, in a fixed sentence that `message()` returns and `Display` prints. A sequence built at run time, often from configuration or input, gets a broken rule back from `build()` as a value. A sequence built at compile time fails to compile, and the rule is the error: `build_const()` panics with the sentence, and a panic during constant evaluation is a compile error that quotes it.
+
+```text
+error[E0080]: evaluation panicked: zero-duration steps must use Step transition (interpolating transitions require non-zero duration)
+```
 
 | Error | Rule |
 |---|---|
 | `EmptySequence` | A sequence has at least one step. |
-| `CapacityExceeded` | A sequence holds at most `N` steps; `step()` reports this as soon as one too many is added. |
+| `CapacityExceeded` | A builder holds at most `N` steps; reported before every other rule. |
 | `ZeroDurationWithInterpolation` | Only a `Step` may take no time ([a step is a destination](#a-step-is-a-destination)). |
 | `StartColorWithStepTransition` | A start color needs a first step that fades ([loops](#loops-and-what-happens-off-the-ends)). |
 | `LandingColorWithInfiniteLoop` | An endless sequence never lands ([loops](#loops-and-what-happens-off-the-ends)). |
 | `LoopTooLong` | A loop lasts at most 2^31 ms ([time](#time)). |
 
-**Capacity `N` is a compile-time maximum.** The steps live in a `heapless::Vec<SequenceStep, N>` inside the sequence, so a sequence is a self-contained value. It can be built on the stack, cloned into several sequencers and sent through a channel, with no lifetime anywhere. The price is that every sequence of a type reserves room for `N` steps, at 12 bytes each, whether it uses them or not. Function-based sequences have no steps and use `N = 0`.
+**A sequence is one struct in two forms.** Its steps are its last field. `RgbSequenceBuf<N>` holds them in an array of `N` with a count of those in use, and `RgbSequence` is the same struct with the capacity erased. Everything that plays a sequence takes `&RgbSequence`, and `&RgbSequenceBuf<N>` coerces to it as `&[T; N]` coerces to `&[T]`, the pairing of `PathBuf` and `Path`. Capacity is therefore chosen per sequence: a two-step blink reserves two steps, at 12 bytes each, and a function-based sequence, which has none, uses `N = 0`. Evaluation is defined on `RgbSequence`, so it is compiled once, not once per capacity.
+
+**Every builder method is a `const fn`.** A constant sequence is then a `static`: the compiler evaluates it, it sits in flash, and no code runs at start-up to build it. It is a `static` rather than a `const` so that it is one object at one address however many sequencers load it. `?` is not available in a `const fn`, so `step()` cannot fail. A step past the capacity is counted and not stored, and `build()` checks every rule at the end, capacity first. The capacity is written once, in the destination's type, and `SequenceBuilder::new()` infers it.
+
+**A sequencer borrows a `static` and owns a sequence built at run time.** `load(&'static RgbSequence)` costs the sequencer one reference. A sequence built at run time cannot be borrowed usefully: once a sequencer borrows it, the borrow checker forbids assigning to it for as long as the sequencer lives, so it could never change. The sequencer's storage type parameter says how much room it keeps to own one. `RgbSequencer<L>` keeps none, and `RgbSequencer<L, RgbSequenceBuf<4>>` can hold a sequence of up to four steps, which `load_owned()` takes by value. The default storage, `NoStorage`, is uninhabited, so a sequencer that only borrows has no slot to pay for. A capacity parameter defaulting to 0 would not do the same: its slot would still hold a sequence's header, which nearly doubles a sequencer that only borrows.
+
+Borrowed sequences are `&'static`. Whatever a shorter borrow could serve, such as a sequence built once at start-up, owning serves equally well, and the bound keeps every type in the crate free of lifetime parameters.
 
 **The step search is linear.** Each step it passes costs a 32-bit add and compare. A binary search would need a table of step start times stored in every sequence, and more code, to speed up a search over the few steps LED animations use. Cost grows with the number of steps, as the [RP2040](../reports/rp2040_benchmarks.md) and [RP2350](../reports/rp2350_benchmarks.md) results show. An animation that needs dozens of waypoints is usually better written as a function.
 
 **The functions are `fn` pointers:** `fn(Rgb, u64) -> Rgb` for color and `fn(u64) -> ServiceTiming` for timing. A closure that captures nothing coerces to one.
 
 - No captured state, so a sequence stays plain data. Any state an effect needs belongs to the application.
-- No extra type parameter on `RgbSequence`, `RgbSequencer` and every alias, as a closure or `Fn` generic would add.
+- No extra type parameter on `RgbSequence` and `RgbSequencer`, as a closure or `Fn` generic would add.
+- They can be written in a `static`, so a function-based sequence is built at compile time like any other.
 - They are `Copy` and `Debug`, so a sequence holding them derives `Clone` and `Debug` with no bounds on anything.
 
 The base color parameter lets one function serve many colors. Elapsed time is a `u64`, so an effect is correct at any uptime. An effect willing to wrap after 49.7 days may narrow it to a `u32` itself, as FEATURES.md shows.
@@ -260,7 +271,7 @@ The variants are ordered by urgency, so the hint for several LEDs is the `min` o
 
 ### Hardware abstraction
 
-`RgbLed` is a generic parameter of `RgbSequencer`, not a trait object. There is no vtable and no dynamic dispatch, so a `service()` call inlines down to the hardware write. The sequencer owns its LED, so no lifetime runs through the application, and `into_led()` and `into_parts()` hand the LED back.
+`RgbLed` is a generic parameter of `RgbSequencer`, not a trait object. There is no vtable and no dynamic dispatch, so a `service()` call inlines down to the hardware write. The sequencer owns its LED, so no lifetime runs through the application, and `into_led()` and `into_parts()` hand the LED back. `into_parts()` also returns the sequence if the sequencer owns it. A borrowed one stays with whoever lent it.
 
 The LED is a trait and time is not, because the two differ in kind. An LED carries driver state, such as pins, PWM channels or a bus handle, and a conversion only its own hardware knows. A clock reading is one number, which every platform can produce in one call.
 
@@ -268,7 +279,7 @@ The LED is a trait and time is not, because the two differ in kind. An LED carri
 
 Read the clock once per frame, service every sequencer with that reading, and fold their hints with `min`. That is how [exact sync](#a-sequence-is-a-lookup-table-not-a-tape) is used in practice.
 
-`SequencerAction` is a sequencer's control methods as a value, and `SequencerCommand` pairs an action with an LED identifier of the application's choosing. A command can then travel through a channel from wherever the decision is made to the task that owns the sequencers. `handle_action(action, now)` takes `now` because `Start`, `Pause`, `Resume` and `Restart` need it, and one signature for every action keeps dispatch to a single call. `Load` carries its sequence by value, because the sequencer owns its sequence and a channel needs an owned message. The price is that every action is as large as a sequence of `N` steps.
+`SequencerAction` is a sequencer's control methods as a value, and `SequencerCommand` pairs an action with an LED identifier of the application's choosing. A command can then travel through a channel from wherever the decision is made to the task that owns the sequencers. `handle_action(action, now)` takes `now` because `Start`, `Pause`, `Resume` and `Restart` need it, and one signature for every action keeps dispatch to a single call. `Load` carries a `&'static RgbSequence`, so an action stays a few words and a channel of them stays small. `LoadOwned` carries a sequence by value, for a sequencer that owns one. It takes the action's storage type, which defaults to `NoStorage`, so it exists only where an application asks for it, and then every action is as large as that sequence.
 
 ### Color
 
@@ -296,20 +307,19 @@ The primitives that keep to these rules, and the reason behind each, are in `src
 - **Black-box tests only.** Tests live in `tests/` and use the public API, and `src/` holds no `#[cfg(test)]`.
 - **Private arithmetic is reached through the public API.** Easing is driven through one black-to-white step of 32768 ms, so the red channel reads back the eased Q0.15 progress at every millisecond, at finer resolution than the value checked. The loop remainder is driven through an endless sequence evaluated at elapsed times around 2^32, 2^40 and `u64::MAX`, against a host-side `%`.
 - **Debug overflow checks are a sanitiser.** Tests run in debug, so every intermediate a test reaches is checked for overflow, and a non-wrapping operation on a clock value fails a test rather than shipping.
-- **The footprint check.** `tools/binary-analyzer` builds a minimal firmware for `thumbv6m-none-eabi` and `thumbv7em-none-eabihf` that services a finite and an endless sequence from an opaque clock, so the optimizer cannot fold evaluation away. It fails if the binary links a 64-bit division helper or any soft-float helper.
+- **The footprint check.** `tools/binary-analyzer` builds a minimal firmware for `thumbv6m-none-eabi` and `thumbv7em-none-eabihf` that services a finite sequence built at run time and an endless `static` from an opaque clock, so the optimizer cannot fold evaluation away. It fails if the binary links a 64-bit division helper or any soft-float helper.
 - **Benchmarks.** `tools/benchmark` counts `service()` cycles on RP2040 (Cortex-M0+) and RP2350 (Cortex-M33F) with elapsed time at the last step's midpoint, the worst case for the step search.
 
 ### Relationship to strip-sequencer
 
 The two crates are siblings, not layers. strip-sequencer brings the strip mechanism of StripSequencer, a C++ library, to Rust, and this crate drives single LEDs.
 
-They share the ecosystem shape: `no_std`, no `unsafe`, `defmt` behind a feature, tests in `tests/`, and MIT OR Apache-2.0. They also share the time contract: a `u64` millisecond `now` passed into every call, `u32` durations, wrapping clock arithmetic and the long-division loop position.
+They share the ecosystem shape: `no_std`, no `unsafe`, `defmt` behind a feature, tests in `tests/`, and MIT OR Apache-2.0. They also share the time contract: a `u64` millisecond `now` passed into every call, `u32` durations, wrapping clock arithmetic and the long-division loop position. And they share the shape of a sequence: one struct in two forms (`RgbSequenceBuf<N>` and `RgbSequence` here, `SequenceBuf<N>` and `Sequence` there), a `const fn` builder, and a sequencer that borrows `&'static` sequences or owns one in storage named by a type parameter that defaults to `NoStorage`.
 
 They differ on purpose:
 
 - A five-state machine here, one bit there, for the reasons under [the sequencer](#the-sequencer).
 - `start_color` here is where the first fade starts. There it is what lies before a finite timeline, which a strip needs because its pixels look behind the playhead.
 - Interpolation factors here are Q0.15. strip-sequencer blends on a 0..65535 scale.
-- A sequence here owns its steps in a `heapless::Vec` of fixed capacity. There capacity is per sequence and unsized, and constant sequences sit in flash.
 
 There is no shared core crate. The same words mean different things in each, and a shared core would force one of the two to change its arithmetic.
