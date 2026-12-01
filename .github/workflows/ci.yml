@@ -40,7 +40,6 @@ jobs:
           key: ${{ runner.os }}-cargo-build-target-${{ hashFiles('**/Cargo.lock') }}
 
       # Covers unit tests, the integration suites under tests/, and doc examples.
-      # Previously --lib only, which silently skipped every integration test.
       - name: Run tests
         run: cargo test --no-default-features
 
