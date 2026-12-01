@@ -285,7 +285,7 @@ Read the clock once per frame, service every sequencer with that reading, and fo
 
 **Integer only.** `src/` has no floating point, so no soft-float helper is linked on any target. A user's effect function may still use `f32` and `libm`; that cost is the user's to choose.
 
-**Every intermediate fits in 32 bits**, apart from the 64-bit additions, subtractions and comparisons on clock values. A 64-bit divide links `compiler_builtins`' `u64_div_rem`, about 900 B, so the library uses none. The one place a 64-bit value meets a division, the loop position, is a long division in base 2 that is exact and costs the same at any uptime. Its quotient is the loop number, computed only where it is reported. `service()` never needs it, because "first loop" is `elapsed < loop`.
+**Every intermediate fits in 32 bits**, apart from the 64-bit additions, subtractions and comparisons on clock values. A 64-bit divide links `compiler_builtins`' `u64_div_rem`, about 900 B, so the library uses none. The one place a 64-bit value meets a division, the loop position, is a long division in base 2 that is exact and costs the same at any uptime. Its quotient is the loop index, computed only where it is reported. `service()` never needs it, because "first loop" is `elapsed < loop`.
 
 **Two scales, never unified.** `FULL` = 65535 is the scale for channel values and for factors such as brightness, so full brightness leaves a color exactly unchanged. `ONE` = 32768 is the Q0.15 scale for progress and easing, which squares into a `u32` and keeps both ends of every curve exact, so every fade lands precisely on its target.
 

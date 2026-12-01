@@ -782,7 +782,7 @@ fn current_position_tracks_step_changes() {
 
 #[test]
 fn current_position_tracks_loop_changes() {
-    // BEHAVIOR: current_position() tracks loop_number as sequence loops
+    // BEHAVIOR: current_position() tracks loop_index as sequence loops
     let led = MockLed::new();
     let mut now: u64 = 0;
     let mut sequencer = RgbSequencer::<MockLed, 8>::new(led);
@@ -799,15 +799,15 @@ fn current_position_tracks_loop_changes() {
     sequencer.load(sequence);
     sequencer.start(now).unwrap();
 
-    assert_eq!(sequencer.current_position(now).unwrap().loop_number, 0);
+    assert_eq!(sequencer.current_position(now).unwrap().loop_index, 0);
 
     now += 200;
     sequencer.service(now).unwrap();
-    assert_eq!(sequencer.current_position(now).unwrap().loop_number, 1);
+    assert_eq!(sequencer.current_position(now).unwrap().loop_index, 1);
 
     now += 200;
     sequencer.service(now).unwrap();
-    assert_eq!(sequencer.current_position(now).unwrap().loop_number, 2);
+    assert_eq!(sequencer.current_position(now).unwrap().loop_index, 2);
 }
 
 #[test]
@@ -837,7 +837,7 @@ fn current_position_returns_frozen_position_when_paused() {
 
     let position_before_pause = sequencer.current_position(now).unwrap();
     assert_eq!(position_before_pause.step_index, 1);
-    assert_eq!(position_before_pause.loop_number, 0);
+    assert_eq!(position_before_pause.loop_index, 0);
 
     // Pause and verify position is frozen
     sequencer.pause(now).unwrap();
@@ -1286,7 +1286,7 @@ fn clock_stepping_behind_the_origin_completes_a_finite_sequence() {
         sequencer.current_position(behind_origin),
         Some(Position {
             step_index: 1,
-            loop_number: 0
+            loop_index: 0
         })
     );
     assert_eq!(

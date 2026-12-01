@@ -37,8 +37,8 @@ pub enum SequencerState {
 pub struct Position {
     /// Current step index (0-based).
     pub step_index: usize,
-    /// Current loop number (0-based).
-    pub loop_number: u32,
+    /// Current loop index (0-based).
+    pub loop_index: u32,
 }
 
 /// Errors that can occur during sequencer operations.
@@ -390,7 +390,7 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
 
         Some(Position {
             step_index: step_position.step_index,
-            loop_number: step_position.current_loop,
+            loop_index: step_position.loop_index,
         })
     }
 

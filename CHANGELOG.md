@@ -114,6 +114,8 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
 
 - **Durations in the API** are `u32` milliseconds named `_ms`: `SequenceStep::duration_ms`, `StepPosition::time_in_step_ms` and `time_until_step_end_ms`, `RgbSequence::loop_duration_ms()`.
 
+- **`StepPosition::current_loop` and `Position::loop_number`** are both `loop_index`, 0-based like `step_index`.
+
 - **`RgbSequence::evaluate`, `find_step_position` and `has_completed`** take the elapsed time as a `u64` of milliseconds, and `evaluate` returns `(Rgb, ServiceTiming)`.
 
 - **The clock** must be a `u64` of milliseconds. A 32-bit tick counter has to be widened to 64 bits where it is counted, not cast at the call: cast, it wraps every 49.7 days and a sequence playing across the wrap jumps.

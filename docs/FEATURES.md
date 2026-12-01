@@ -761,7 +761,7 @@ loop {
     let current = sequencer.current_position(now);
     if current != last_position {
         if let Some(position) = current {
-            println!("Entered step {} in loop {}", position.step_index, position.loop_number);
+            println!("Entered step {} in loop {}", position.step_index, position.loop_index);
             // Trigger event, play sound, update UI, etc.
         }
         last_position = current;
