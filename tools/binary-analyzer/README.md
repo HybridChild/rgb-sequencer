@@ -18,7 +18,7 @@ The analysis uses `minimal/` - a bare-bones embedded binary with:
 
 - **A 4-step finite sequence**: Red → Green → Blue → White with Linear and Step transitions, built at run time and owned by its sequencer
 - **All features exercised**: `start_color`, `landing_color`, finite loop count
-- **All API methods exercised**: `load_owned`, `start`, `service`, `pause`, `resume`, `restart`, `state`, `clear`
+- **All API methods exercised**: `load`, `load_owned`, `start`, `service`, `pause`, `resume`, `restart`, `state`, `clear`
 - **A 2-step endless sequence**, built at compile time into a `static`, borrowed by a second sequencer and serviced so the loop-position path is linked
 - **An opaque clock**: each `now` is a `u64` of milliseconds passed through `core::hint::black_box`, so LTO cannot evaluate the sequences at compile time
 - **A zero-size `RgbLed` stub** to isolate library overhead

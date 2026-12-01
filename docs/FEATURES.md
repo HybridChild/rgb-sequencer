@@ -169,7 +169,7 @@ for (color, duration_ms) in waypoints {
 let sequence = builder.build()?;
 ```
 
-Everything that plays a sequence takes `&RgbSequence`, the same struct with the capacity erased, and `&RgbSequenceBuf<N>` coerces to it. Sequences of different capacities load into the same sequencer and pass to the same functions, and unused capacity costs no `service()` time: the step search walks only the steps in use.
+Everything that plays a sequence takes `&RgbSequence`, the same struct with the capacity erased, and `&RgbSequenceBuf<N>` coerces to it. Sequences of different capacities pass to the same functions, and `load()` borrows any of them into the same sequencer, while `load_owned()` takes exactly the sequencer's storage type. Unused capacity costs no `service()` time: the step search walks only the steps in use.
 
 ## Function-Based Sequences
 

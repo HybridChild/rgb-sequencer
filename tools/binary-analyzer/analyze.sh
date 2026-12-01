@@ -284,7 +284,7 @@ A 4-step finite sequence (Red → Green → Blue → White), built at run time a
 - Linear and Step transitions
 - \`start_color\` and \`landing_color\`
 - Finite loop count (3 iterations)
-- All API methods exercised: load_owned, start, service, pause, resume, restart, state, clear
+- All API methods exercised: load, load_owned, start, service, pause, resume, restart, state, clear
 
 A 2-step endless sequence (EaseInOut and Linear), built at compile time into a \`static\` and borrowed by a second sequencer, started and serviced, so the loop-position path is linked. The static is in \`.rodata\`, so \`.data\` stays at 0 B: the sequence costs no RAM and no start-up copy.
 
