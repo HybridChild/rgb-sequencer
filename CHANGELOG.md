@@ -33,8 +33,8 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
 | Type | Before | After |
 |------|--------|-------|
 | `SequenceStep` | 16 B | 12 B |
-| `RgbSequence<4>` | 120 B | 104 B |
-| `RgbSequencer<_, 4>` (3 B LED) | 176 B | 136 B |
+| 4-step sequence, `RgbSequenceBuf<4>` | 120 B | 104 B |
+| Sequencer owning a 4-step sequence, `RgbSequencer<_, RgbSequenceBuf<4>>` (3 B LED) | 176 B | 136 B |
 
 Sequences can be built at compile time. Every builder method is a `const fn`, so a constant sequence is a `static` in flash, with no RAM and no code at start-up to build it, and a rule it breaks is a compile error. A sequencer borrows a `&'static RgbSequence`, so several sequencers playing one animation share one copy. A sequence built at run time is owned by a sequencer given storage for it. Capacity is chosen per sequence, and evaluation is compiled once for every capacity. [docs/DESIGN.md](docs/DESIGN.md#sequences-in-rust) gives the reasons.
 
@@ -63,7 +63,7 @@ RAM on `thumbv6m-none-eabi` with a 3 B LED. Owned sequences cost what they did, 
   // Before
   let mut sequencer = RgbSequencer8::new(led, &timer);
   // After
-  let mut sequencer = RgbSequencer8::new(led);
+  let mut sequencer = RgbSequencer::new(led);
   ```
 
 - **Step durations** are `u32` milliseconds.
@@ -72,7 +72,7 @@ RAM on `thumbv6m-none-eabi` with a 3 B LED. Owned sequences cost what they did, 
   // Before
   .step(RED, Duration::from_millis(500), TransitionStyle::Linear)?
   // After
-  .step(RED, 500, TransitionStyle::Linear)?
+  .step(RED, 500, TransitionStyle::Linear)
   ```
 
 - **`start`, `pause`, `resume`, `restart`, `load_and_start`, `service`, `peek_next_timing` and `current_position`** take `now`, a `u64` clock reading in milliseconds.
@@ -122,13 +122,13 @@ RAM on `thumbv6m-none-eabi` with a 3 B LED. Owned sequences cost what they did, 
   fn timing(_elapsed_ms: u64) -> ServiceTiming { ServiceTiming::Continuous }
   ```
 
-- **Generic parameters** for time are gone from every type and alias: `RgbSequencer<L, N>`, `RgbSequence<N>`, `SequenceStep`, `StepPosition`, `SequencerAction<N>`, `SequencerCommand<Id, N>`, `RgbSequencer8<L>`, `RgbSequence8`, `SequencerAction8`, `SequencerCommand8<Id>` and the other aliases.
+- **Generic parameters** for time are gone from every type: `RgbSequencer`, `RgbSequence`, `SequenceStep`, `StepPosition`, `SequencerAction` and `SequencerCommand`.
 
   ```rust
   // Before
   RgbSequencer8<'static, Instant, Led, Timer>
   // After
-  RgbSequencer8<Led>
+  RgbSequencer<Led>
   ```
 
 - **Durations in the API** are `u32` milliseconds named `_ms`: `SequenceStep::duration_ms`, `StepPosition::time_in_step_ms` and `time_until_step_end_ms`, `RgbSequence::loop_duration_ms()`.
@@ -204,7 +204,6 @@ RAM on `thumbv6m-none-eabi` with a 3 B LED. Owned sequences cost what they did, 
 - A pause long enough to overflow the old instant type no longer makes `resume` jump forward. Clock arithmetic wraps, so no value of `now` can make a call panic.
 - The binary analyzer fails if a 64-bit divide or soft-float routine is linked, and CI builds the benchmarks. Tool reports are tracked in `reports/`.
 - `examples/rp-pico` no longer depends on `fugit`.
-- Steps are indexed as a slice, so heapless 0.9.4, whose `Vec` indexing size-optimised builds keep out of line, no longer adds 152 B of flash on `thumbv6m-none-eabi` and 132 B on `thumbv7em-none-eabihf`.
 - The library no longer depends on `heapless`.
 - The examples build their constant sequences as `static`s, and the Embassy examples send references to them through their channels.
 
