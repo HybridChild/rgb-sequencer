@@ -4,7 +4,7 @@
 use cortex_m_rt::entry;
 use panic_halt as _;
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbLed, RgbSequencer, SequenceBuilder,
+    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbLed, RgbSequenceBuf, RgbSequencer, SequenceBuilder,
     TransitionStyle, WHITE,
 };
 
@@ -31,12 +31,19 @@ impl RgbLed for MinimalLed {
 // Test Sequence
 // ============================================================================
 
+/// Endless sequence built at compile time, so it sits in flash and is borrowed.
+static ENDLESS: RgbSequenceBuf<2> = SequenceBuilder::new()
+    .step(RED, 500, TransitionStyle::EaseInOut)
+    .step(BLUE, 700, TransitionStyle::Linear)
+    .loop_count(LoopCount::Infinite)
+    .build_const();
+
 // This function uses the library to prevent optimizer from removing code
 #[inline(never)]
 fn test_sequence() {
     let led = MinimalLed;
 
-    // Single 4-step sequence with all features:
+    // Single 4-step sequence built at run time and owned by its sequencer, with all features:
     // - Linear transitions
     // - start_color (smooth entry from black)
     // - landing_color (smooth exit to black on completion)
@@ -69,7 +76,7 @@ fn test_sequence() {
 
     // Exercise all API methods on a single sequencer
     if let Ok(seq) = sequence {
-        let mut sequencer = RgbSequencer::with_storage(led);
+        let mut sequencer: RgbSequencer<_, RgbSequenceBuf<4>> = RgbSequencer::with_storage(led);
 
         // Load and start
         sequencer.load_owned(seq);
@@ -94,20 +101,12 @@ fn test_sequence() {
         core::hint::black_box(sequencer);
     }
 
-    // Endless sequence, so the loop-position path is linked
-    let endless = SequenceBuilder::<2>::new()
-        .step(RED, 500, TransitionStyle::EaseInOut)
-        .step(BLUE, 700, TransitionStyle::Linear)
-        .loop_count(LoopCount::Infinite)
-        .build();
-
-    if let Ok(seq) = endless {
-        let mut sequencer = RgbSequencer::with_storage(MinimalLed);
-        sequencer.load_owned(seq);
-        let _ = sequencer.start(now());
-        let _ = sequencer.service(now());
-        core::hint::black_box(sequencer);
-    }
+    // Endless sequence on a sequencer that borrows it, so the loop-position path is linked
+    let mut sequencer = RgbSequencer::new(MinimalLed);
+    sequencer.load(&ENDLESS);
+    let _ = sequencer.start(now());
+    let _ = sequencer.service(now());
+    core::hint::black_box(sequencer);
 }
 
 #[entry]

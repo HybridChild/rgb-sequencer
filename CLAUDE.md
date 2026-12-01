@@ -61,8 +61,8 @@ Points that are easy to get wrong and that the feature guide does not spell out:
 All color math is fixed-point integer arithmetic (Q0.15 for progress and easing, `u16` per channel). No soft-float emulation and no 64-bit divide is linked in on any target; `tools/binary-analyzer/analyze.sh` fails if either appears.
 
 Flash footprint measured with `tools/binary-analyzer` (`reports/binary_report.md`):
-- **Non-FPU (thumbv6m, Cortex-M0/M0+)**: 3032 B
-- **FPU (thumbv7em, Cortex-M4F/M7)**: 2528 B
+- **Non-FPU (thumbv6m, Cortex-M0/M0+)**: 2948 B
+- **FPU (thumbv7em, Cortex-M4F/M7)**: 2448 B
 
 `service()` cycles measured with `tools/benchmark/` on RP2040 (Cortex-M0+) and RP2350 (Cortex-M33F): `reports/rp2040_benchmarks.md` and `reports/rp2350_benchmarks.md`. RP2040 Step costs 595 cycles at N=4 and 915 at N=32.
 

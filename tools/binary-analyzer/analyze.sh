@@ -280,13 +280,13 @@ cat >> "$REPORT" <<EOF
 
 ### Test Scenario
 
-A 4-step finite sequence (Red → Green → Blue → White) with:
+A 4-step finite sequence (Red → Green → Blue → White), built at run time and owned by its sequencer, with:
 - Linear and Step transitions
 - \`start_color\` and \`landing_color\`
 - Finite loop count (3 iterations)
-- All API methods exercised: load, start, service, pause, resume, restart, state, clear
+- All API methods exercised: load_owned, start, service, pause, resume, restart, state, clear
 
-A 2-step endless sequence (EaseInOut and Linear), started and serviced, so the loop-position path is linked.
+A 2-step endless sequence (EaseInOut and Linear), built at compile time into a \`static\` and borrowed by a second sequencer, started and serviced, so the loop-position path is linked. The static is in \`.rodata\`, so \`.data\` stays at 0 B: the sequence costs no RAM and no start-up copy.
 
 The LED is a zero-size stub. The clock reading is a \`u64\` of milliseconds returned through \`core::hint::black_box\`, so the optimizer cannot evaluate the sequences at compile time.
 
@@ -307,8 +307,9 @@ The LED is a zero-size stub. The clock reading is a \`u64\` of milliseconds retu
 **Forbidden symbols** are the 64-bit division helpers (\`__aeabi_uldivmod\`, \`__aeabi_ldivmod\`, \`u64_div_rem\` and their kin) and soft-float routines (\`__divsf3\`, \`__addsf3\`, \`__aeabi_f*\` and their kin). All color math is fixed-point integer arithmetic that fits in 32 bits, and the loop position is computed without a 64-bit divide, so any symbol listed here is a cost the library should not impose. The analysis fails if one is linked.
 
 **rgb_sequencer crate symbols** - Library code:
-- \`RgbSequencer::service\` - Main sequencer logic
-- \`SequenceBuilder::step\` - Sequence construction
+- \`RgbSequence::evaluate\` - Playback, one copy whatever the sequences' capacities
+- \`RgbSequencer::service\` - State machine and LED update, often inlined into the caller
+- \`SequenceBuilder\` - Construction at run time; a sequence built at compile time adds no code, only its steps in \`.rodata\`
 
 **Your binary size** = Measured baseline + your implementations + your sequence data:
 - \`RgbLed\` trait: PWM/SPI drivers

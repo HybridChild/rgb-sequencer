@@ -16,10 +16,10 @@ This builds a minimal reference binary for multiple ARM Cortex-M targets and gen
 
 The analysis uses `minimal/` - a bare-bones embedded binary with:
 
-- **A 4-step finite sequence**: Red → Green → Blue → White with Linear and Step transitions
+- **A 4-step finite sequence**: Red → Green → Blue → White with Linear and Step transitions, built at run time and owned by its sequencer
 - **All features exercised**: `start_color`, `landing_color`, finite loop count
-- **All API methods exercised**: `load`, `start`, `service`, `pause`, `resume`, `restart`, `state`, `clear`
-- **A 2-step endless sequence**, serviced so the loop-position path is linked
+- **All API methods exercised**: `load_owned`, `start`, `service`, `pause`, `resume`, `restart`, `state`, `clear`
+- **A 2-step endless sequence**, built at compile time into a `static`, borrowed by a second sequencer and serviced so the loop-position path is linked
 - **An opaque clock**: each `now` is a `u64` of milliseconds passed through `core::hint::black_box`, so LTO cannot evaluate the sequences at compile time
 - **A zero-size `RgbLed` stub** to isolate library overhead
 - **Multiple targets**: `thumbv6m-none-eabi` (Cortex-M0/M0+) and `thumbv7em-none-eabihf` (Cortex-M4F/M7)
@@ -67,5 +67,6 @@ The library links no 64-bit division helper (`__aeabi_uldivmod`, `__aeabi_ldivmo
 The two targets are compared because ARMv6-M lacks instructions ARMv7E-M has (notably hardware divide), so the non-FPU build carries 32-bit division support routines the other does not.
 
 To minimize overhead:
-- Size `N` to the longest sequence you need, since `N` dominates RAM
+- Build constant sequences into `static`s and borrow them: they cost flash for their steps, no RAM and no build code
+- Size the storage `N` of an owning sequencer to the longest sequence it is given, since `N` dominates its RAM
 - Choose transition styles for their appearance; they are not a meaningful size or speed lever

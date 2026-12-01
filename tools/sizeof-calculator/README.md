@@ -1,6 +1,6 @@
 # Sizeof Calculator
 
-Calculates RAM usage for `RgbSequence<N>` and `RgbSequencer<L, N>` instances using `sizeof`.
+Calculates RAM usage for `RgbSequenceBuf<N>`, `RgbSequencer` and `SequencerAction` instances using `sizeof`.
 
 ```bash
 cd tools/sizeof-calculator
@@ -11,11 +11,13 @@ cat ../../reports/sizeof_report.md
 ## Output
 
 - **Component Sizes:** Individual type sizes (`Rgb`, `TransitionStyle`, `LoopCount`, `ServiceTiming`, `SequenceStep`, function pointers)
-- **Sequence Table:** RAM cost by capacity (N=4,8,16,32,64)
-- **Sequencer Tables:** Total RAM including LED implementation overhead
+- **Sequence Table:** Size by capacity (N=0,4,8,16,32,64): flash for a `static`, RAM for one built at run time
+- **Sequencer Tables:** Total RAM for a borrowing sequencer, and for an owning one by capacity, including LED implementation overhead
+- **Command Table:** `SequencerAction` and `SequencerCommand` sizes for borrowing and owning sequencers
 
 ## Key Insights
 
+- A borrowed `static` sequence costs no RAM; an owning sequencer and its actions carry a whole sequence
 - Sequence overhead is constant; only step storage scales with N
 - LED implementation size directly affects sequencer total
 - Host sizes shown (64-bit); embedded 32-bit targets are smaller wherever a type holds a pointer or `usize`
