@@ -28,8 +28,8 @@ use rtt_target::{rprintln, rtt_init_print};
 use rp_pico_examples::rgb_led::PwmRgbLed;
 
 use rgb_sequencer::{
-    BLACK, DEFAULT_COLOR_EPSILON, LoopCount, RED, Rgb, RgbSequencer8, SequenceBuilder,
-    ServiceTiming, TransitionStyle,
+    BLACK, DEFAULT_COLOR_EPSILON, LoopCount, RED, Rgb, RgbSequenceBuf, RgbSequencer,
+    SequenceBuilder, ServiceTiming, TransitionStyle,
 };
 
 pub const FRAME_RATE_MS: u32 = 16;
@@ -132,7 +132,8 @@ fn main() -> ! {
     let timer = Timer::new(pac.TIMER, &mut pac.RESETS, &clocks);
     let millis = || timer.get_counter().ticks() / 1000;
 
-    let mut sequencer: RgbSequencer8<Led> = RgbSequencer8::with_epsilon(led, EPSILON);
+    let mut sequencer: RgbSequencer<Led, RgbSequenceBuf<8>> = RgbSequencer::with_storage(led);
+    sequencer.set_color_epsilon(EPSILON);
 
     let sequence = SequenceBuilder::<8>::new()
         .start_color(BLACK)
@@ -144,7 +145,7 @@ fn main() -> ! {
         .build()
         .unwrap();
 
-    sequencer.load_and_start(sequence, millis()).unwrap();
+    sequencer.load_owned_and_start(sequence, millis()).unwrap();
 
     // rtt-target's single-argument arm writes the string verbatim rather than
     // formatting it, so every placeholder below needs a positional argument.

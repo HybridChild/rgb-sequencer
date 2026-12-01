@@ -1,7 +1,7 @@
 use rtt_target::rprintln;
 use stm32f0xx_hal::prelude::*;
 
-use rgb_sequencer::{RgbSequencer, ServiceTiming};
+use rgb_sequencer::{RgbSequenceBuf, RgbSequencer, ServiceTiming};
 use stm32f0::clock;
 
 use crate::button::ButtonDebouncer;
@@ -12,7 +12,7 @@ use crate::sequences::{
 };
 
 /// Type alias for the sequencer
-type Sequencer = RgbSequencer<Led1, 16>;
+type Sequencer = RgbSequencer<Led1, RgbSequenceBuf<16>>;
 
 /// Operating modes for the RGB LED
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,13 +52,15 @@ impl AppState {
     /// Initialize the application with hardware and initial mode
     pub fn new(hw: HardwareContext) -> Self {
         // Create sequencer
-        let mut sequencer = RgbSequencer::new(hw.led_1);
+        let mut sequencer = RgbSequencer::with_storage(hw.led_1);
 
         // Start with Rainbow mode
         let initial_mode = Mode::Rainbow;
         let sequence = create_rainbow_sequence();
 
-        sequencer.load_and_start(sequence, clock::now()).unwrap();
+        sequencer
+            .load_owned_and_start(sequence, clock::now())
+            .unwrap();
 
         rprintln!("Initial mode: {:?}", initial_mode);
 
@@ -83,7 +85,7 @@ impl AppState {
         };
 
         // Load and start the sequencer
-        self.sequencer.load_and_start(sequence, now).unwrap();
+        self.sequencer.load_owned_and_start(sequence, now).unwrap();
 
         // Update onboard LED indicator
         self.update_mode_indicator(mode);

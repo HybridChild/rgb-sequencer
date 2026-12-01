@@ -2,7 +2,8 @@ use rtt_target::rprintln;
 use stm32f0xx_hal::prelude::*;
 
 use rgb_sequencer::{
-    BLACK, RgbSequencer8, SequenceBuilder, SequencerState, ServiceTiming, TransitionStyle,
+    BLACK, RgbSequenceBuf, RgbSequencer, SequenceBuilder, SequencerState, ServiceTiming,
+    TransitionStyle,
 };
 use stm32f0::clock;
 
@@ -11,8 +12,8 @@ use crate::hardware_setup::{HardwareContext, Led1, Led2};
 use crate::sequences::create_rainbow_sequence;
 
 /// Type aliases for the sequencers
-type Sequencer1 = RgbSequencer8<Led1>;
-type Sequencer2 = RgbSequencer8<Led2>;
+type Sequencer1 = RgbSequencer<Led1, RgbSequenceBuf<8>>;
+type Sequencer2 = RgbSequencer<Led2, RgbSequenceBuf<8>>;
 
 /// Application state containing all runtime data
 pub struct AppState {
@@ -26,8 +27,8 @@ impl AppState {
     /// Initialize the application with hardware and sequences
     pub fn new(hw: HardwareContext) -> Self {
         // Create sequencers
-        let mut sequencer_1 = RgbSequencer8::new(hw.led_1);
-        let mut sequencer_2 = RgbSequencer8::new(hw.led_2);
+        let mut sequencer_1 = RgbSequencer::with_storage(hw.led_1);
+        let mut sequencer_2 = RgbSequencer::with_storage(hw.led_2);
 
         // Create and load sequences
         let sequence_1 = create_rainbow_sequence();
@@ -38,8 +39,8 @@ impl AppState {
 
         // Both start from one clock reading, so they share a time origin
         let now = clock::now();
-        sequencer_1.load_and_start(sequence_1, now).unwrap();
-        sequencer_2.load_and_start(sequence_2, now).unwrap();
+        sequencer_1.load_owned_and_start(sequence_1, now).unwrap();
+        sequencer_2.load_owned_and_start(sequence_2, now).unwrap();
 
         rprintln!("Both sequences started!");
         rprintln!("LED 1: Rainbow animation (red -> green -> blue)");
@@ -79,7 +80,7 @@ impl AppState {
                     .unwrap();
 
                 self.sequencer_2
-                    .load_and_start(transition_sequence, now)
+                    .load_owned_and_start(transition_sequence, now)
                     .unwrap();
             }
             SequencerState::Paused => {

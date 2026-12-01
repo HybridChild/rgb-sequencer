@@ -2,7 +2,7 @@
 
 use crate::color::Rgb;
 use crate::command::SequencerAction;
-use crate::sequence::RgbSequenceBuf;
+use crate::sequence::RgbSequence;
 use crate::types::ServiceTiming;
 use crate::{BLACK, FULL};
 
@@ -71,17 +71,44 @@ impl core::fmt::Display for SequencerError {
 
 /// Controls a single RGB LED through sequences.
 ///
+/// The sequencer plays a sequence it borrows or one it owns. [`load()`](Self::load)
+/// borrows a `&'static` sequence, such as a `static` built at compile time, and costs
+/// nothing beyond the reference. [`load_owned()`](Self::load_owned) takes a sequence by
+/// value, for one built at run time, and needs room for it: the storage type `S`,
+/// usually an [`RgbSequenceBuf<N>`](crate::RgbSequenceBuf). With the default,
+/// [`NoStorage`], the sequencer only borrows.
+///
 /// Methods that depend on time take `now`, the application's clock reading in
 /// milliseconds. The sequencer never reads a clock itself, so passing the same `now` to
 /// every sequencer serviced in a frame keeps them exactly in sync. Clock arithmetic
 /// wraps, so no value of `now` can make a call panic.
-pub struct RgbSequencer<L: RgbLed, const N: usize> {
+pub struct RgbSequencer<L: RgbLed, S = NoStorage> {
     led: L,
     playback: Playback,
-    sequence: Option<RgbSequenceBuf<N>>,
+    slot: Slot<S>,
     current_color: Rgb,
     color_epsilon: u16,
     brightness: u16,
+}
+
+/// Storage for a sequencer that only borrows its sequences.
+///
+/// Has no values, so a sequencer with this storage has no room for an owned sequence
+/// and pays nothing for one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoStorage {}
+
+impl AsRef<RgbSequence> for NoStorage {
+    fn as_ref(&self) -> &RgbSequence {
+        match *self {}
+    }
+}
+
+/// The sequence a sequencer plays, if any.
+enum Slot<S> {
+    Empty,
+    Borrowed(&'static RgbSequence),
+    Owned(S),
 }
 
 /// Lifecycle state, carrying the time each state needs.
@@ -106,20 +133,37 @@ enum Playback {
 /// Default per-channel threshold below which a color change is not written to the LED.
 pub const DEFAULT_COLOR_EPSILON: u16 = 64;
 
-impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
-    /// Creates sequencer with LED off and default color epsilon.
+impl<L: RgbLed> RgbSequencer<L> {
+    /// Creates a sequencer that borrows its sequences, with LED off and default color
+    /// epsilon.
     pub fn new(led: L) -> Self {
         Self::with_epsilon(led, DEFAULT_COLOR_EPSILON)
     }
 
-    /// Creates sequencer with custom color epsilon threshold.
-    pub fn with_epsilon(mut led: L, epsilon: u16) -> Self {
+    /// Creates a sequencer that borrows its sequences, with custom color epsilon threshold.
+    pub fn with_epsilon(led: L, epsilon: u16) -> Self {
+        Self::create(led, epsilon)
+    }
+}
+
+impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
+    /// Creates a sequencer that can also own a sequence of type `S`, with LED off and
+    /// default color epsilon.
+    ///
+    /// `S` is usually an [`RgbSequenceBuf<N>`](crate::RgbSequenceBuf), and is named in the
+    /// sequencer's type: `RgbSequencer<Led, RgbSequenceBuf<8>>`.
+    pub fn with_storage(led: L) -> Self {
+        Self::create(led, DEFAULT_COLOR_EPSILON)
+    }
+
+    /// Creates a sequencer with nothing loaded and the LED off.
+    fn create(mut led: L, epsilon: u16) -> Self {
         led.set_color(BLACK);
 
         Self {
             led,
             playback: Playback::Idle,
-            sequence: None,
+            slot: Slot::Empty,
             current_color: BLACK,
             color_epsilon: epsilon,
             brightness: FULL,
@@ -131,12 +175,16 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
     /// `now` is used by `Start`, `Pause`, `Resume` and `Restart`, and ignored by the rest.
     pub fn handle_action(
         &mut self,
-        action: SequencerAction<N>,
+        action: SequencerAction<S>,
         now: u64,
     ) -> Result<(), SequencerError> {
         match action {
             SequencerAction::Load(sequence) => {
                 self.load(sequence);
+                Ok(())
+            }
+            SequencerAction::LoadOwned(sequence) => {
+                self.load_owned(sequence);
                 Ok(())
             }
             SequencerAction::Start => self.start(now),
@@ -155,9 +203,20 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
         }
     }
 
-    /// Loads a sequence, replacing any current one, and transitions to `Loaded` state.
-    pub fn load(&mut self, sequence: RgbSequenceBuf<N>) {
-        self.sequence = Some(sequence);
+    /// Loads a borrowed sequence, replacing any current one, and transitions to `Loaded`
+    /// state.
+    ///
+    /// Takes a sequence of any capacity: a `&'static RgbSequenceBuf<N>` coerces to
+    /// `&'static RgbSequence`.
+    pub fn load(&mut self, sequence: &'static RgbSequence) {
+        self.slot = Slot::Borrowed(sequence);
+        self.playback = Playback::Loaded;
+    }
+
+    /// Loads a sequence by value, replacing any current one, and transitions to `Loaded`
+    /// state.
+    pub fn load_owned(&mut self, sequence: S) {
+        self.slot = Slot::Owned(sequence);
         self.playback = Playback::Loaded;
     }
 
@@ -173,15 +232,23 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
         Ok(())
     }
 
-    /// Loads and immediately starts a sequence.
+    /// Loads and immediately starts a borrowed sequence.
     ///
     /// Convenience method that combines `load()` and `start()`.
     pub fn load_and_start(
         &mut self,
-        sequence: RgbSequenceBuf<N>,
+        sequence: &'static RgbSequence,
         now: u64,
     ) -> Result<(), SequencerError> {
         self.load(sequence);
+        self.start(now)
+    }
+
+    /// Loads and immediately starts a sequence by value.
+    ///
+    /// Convenience method that combines `load_owned()` and `start()`.
+    pub fn load_owned_and_start(&mut self, sequence: S, now: u64) -> Result<(), SequencerError> {
+        self.load_owned(sequence);
         self.start(now)
     }
 
@@ -242,7 +309,9 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
     #[inline]
     fn evaluate(&self, now: u64) -> Result<(Rgb, ServiceTiming), SequencerError> {
         // Every state but `Idle` holds a sequence, so only the state can refuse.
-        let (Playback::Running { origin }, Some(sequence)) = (self.playback, &self.sequence) else {
+        let (Playback::Running { origin }, Some(sequence)) =
+            (self.playback, self.current_sequence())
+        else {
             return Err(self.invalid_state("Running"));
         };
 
@@ -295,7 +364,7 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
 
     /// Clears sequence and turns LED off.
     pub fn clear(&mut self) {
-        self.sequence = None;
+        self.slot = Slot::Empty;
         self.playback = Playback::Idle;
 
         self.led.set_color(BLACK);
@@ -332,10 +401,14 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
         matches!(self.playback, Playback::Running { .. })
     }
 
-    /// Returns current sequence reference.
+    /// Returns the loaded sequence, borrowed or owned.
     #[inline]
-    pub fn current_sequence(&self) -> Option<&RgbSequenceBuf<N>> {
-        self.sequence.as_ref()
+    pub fn current_sequence(&self) -> Option<&RgbSequence> {
+        match &self.slot {
+            Slot::Empty => None,
+            Slot::Borrowed(sequence) => Some(sequence),
+            Slot::Owned(sequence) => Some(sequence.as_ref()),
+        }
     }
 
     /// Returns elapsed time in milliseconds at `now`.
@@ -386,7 +459,7 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
     #[inline]
     pub fn current_position(&self, now: u64) -> Option<Position> {
         let elapsed = self.elapsed_ms(now)?;
-        let step_position = self.sequence.as_ref()?.find_step_position(elapsed)?;
+        let step_position = self.current_sequence()?.find_step_position(elapsed)?;
 
         Some(Position {
             step_index: step_position.step_index,
@@ -400,10 +473,16 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
         self.led
     }
 
-    /// Consumes the sequencer and returns the LED and current sequence.
+    /// Consumes the sequencer and returns the LED and the owned sequence, if one is loaded.
+    ///
+    /// A borrowed sequence is not returned: whoever lent it still has it.
     #[inline]
-    pub fn into_parts(self) -> (L, Option<RgbSequenceBuf<N>>) {
-        (self.led, self.sequence)
+    pub fn into_parts(self) -> (L, Option<S>) {
+        let sequence = match self.slot {
+            Slot::Owned(sequence) => Some(sequence),
+            Slot::Empty | Slot::Borrowed(_) => None,
+        };
+        (self.led, sequence)
     }
 
     /// The error for an operation not allowed in the current state.

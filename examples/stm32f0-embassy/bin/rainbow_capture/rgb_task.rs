@@ -4,7 +4,7 @@ use embassy_stm32::peripherals::{TIM1, TIM3};
 use embassy_stm32::timer::simple_pwm::SimplePwm;
 use embassy_time::{Duration, Instant, Timer};
 use heapless::Vec;
-use rgb_sequencer::{Rgb, RgbLed, RgbSequencer, RgbSequencer8, ServiceTiming};
+use rgb_sequencer::{Rgb, RgbLed, RgbSequenceBuf, RgbSequencer, ServiceTiming};
 
 use crate::types::{ExtendedCommand, LedId, RGB_COMMAND_CHANNEL};
 
@@ -82,11 +82,11 @@ impl<'d> RgbLed for AnyLed<'d> {
 
 /// Collection of sequencers with different LED types (TIM1 and TIM3).
 ///
-/// All sequencers have the same type: RgbSequencer<AnyLed, N>
+/// All sequencers have the same type: RgbSequencer<AnyLed, RgbSequenceBuf<N>>
 /// This allows them to be stored in a Vec and accessed individually by index,
 /// while maintaining zero-cost abstraction.
 struct SequencerCollection<'t, const CAPACITY: usize> {
-    sequencers: Vec<RgbSequencer8<AnyLed<'t>>, CAPACITY>,
+    sequencers: Vec<RgbSequencer<AnyLed<'t>, RgbSequenceBuf<8>>, CAPACITY>,
 }
 
 impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
@@ -100,7 +100,7 @@ impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
     /// Add a TIM1-based LED to the collection
     fn push_tim1(&mut self, led: EmbassyPwmRgbLed<'t, TIM1>) -> Result<usize, ()> {
         let any_led = AnyLed::Tim1(led);
-        let sequencer = RgbSequencer::new(any_led);
+        let sequencer = RgbSequencer::with_storage(any_led);
         self.sequencers.push(sequencer).map_err(|_| ())?;
         Ok(self.sequencers.len() - 1)
     }
@@ -108,13 +108,16 @@ impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
     /// Add a TIM3-based LED to the collection
     fn push_tim3(&mut self, led: EmbassyPwmRgbLed<'t, TIM3>) -> Result<usize, ()> {
         let any_led = AnyLed::Tim3(led);
-        let sequencer = RgbSequencer::new(any_led);
+        let sequencer = RgbSequencer::with_storage(any_led);
         self.sequencers.push(sequencer).map_err(|_| ())?;
         Ok(self.sequencers.len() - 1)
     }
 
     /// Get a mutable reference to a sequencer by LED ID
-    fn get_mut(&mut self, led_id: LedId) -> Option<&mut RgbSequencer8<AnyLed<'t>>> {
+    fn get_mut(
+        &mut self,
+        led_id: LedId,
+    ) -> Option<&mut RgbSequencer<AnyLed<'t>, RgbSequenceBuf<8>>> {
         let index = match led_id {
             LedId::Led1 => 0,
             LedId::Led2 => 1,

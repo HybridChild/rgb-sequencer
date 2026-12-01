@@ -15,7 +15,7 @@ use bench::{
     BENCH_ITERATIONS, BenchLed, HardwareTimer, RpTimer, WARMUP_ITERATIONS, cycles_to_micros,
 };
 
-use rgb_sequencer::{LoopCount, RgbSequencer, SequenceBuilder, TransitionStyle};
+use rgb_sequencer::{LoopCount, RgbSequenceBuf, RgbSequencer, SequenceBuilder, TransitionStyle};
 
 // RP2350 boot block - required for the chip to boot
 #[unsafe(link_section = ".start_block")]
@@ -73,7 +73,7 @@ fn main() -> ! {
         cpu_freq_hz: u32,
     ) -> u32 {
         let led = BenchLed::new();
-        let mut sequencer = RgbSequencer::<BenchLed, N>::new(led);
+        let mut sequencer = RgbSequencer::<BenchLed, RgbSequenceBuf<N>>::with_storage(led);
         let mut builder = SequenceBuilder::<N>::new();
 
         for i in 0..N {
@@ -84,7 +84,7 @@ fn main() -> ! {
         }
 
         let sequence = builder.loop_count(LoopCount::Infinite).build().unwrap();
-        sequencer.load_and_start(sequence, 0).unwrap();
+        sequencer.load_owned_and_start(sequence, 0).unwrap();
 
         let last_step_midpoint =
             ((N - 1) as u64) * u64::from(STEP_DURATION_MS) + u64::from(STEP_DURATION_MS / 2);

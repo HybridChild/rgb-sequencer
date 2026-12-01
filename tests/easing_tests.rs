@@ -123,14 +123,13 @@ fn easing_curves_pass_through_the_midpoint_as_expected() {
 fn step_transition_holds_its_target_for_the_whole_duration() {
     // No start_color here: the builder rejects pairing it with Step, since there is
     // nothing to interpolate from.
-    let sequence = SequenceBuilder::<4>::new()
+    static SEQUENCE: RgbSequenceBuf<4> = SequenceBuilder::new()
         .step(WHITE, ONE, TransitionStyle::Step)
-        .build()
-        .unwrap();
+        .build_const();
 
     for t in [0, 1, HALF, ONE - 1] {
         assert_eq!(
-            sequence.evaluate(t as u64).0,
+            SEQUENCE.evaluate(t as u64).0,
             WHITE,
             "Step should not interpolate, but moved at t={t}"
         );
@@ -255,26 +254,24 @@ fn progress_never_overshoots_its_target() {
 #[test]
 fn zero_duration_step_reports_complete_rather_than_dividing() {
     // A zero-duration step must short-circuit before the progress division.
-    let sequence = SequenceBuilder::<4>::new()
+    static SEQUENCE: RgbSequenceBuf<4> = SequenceBuilder::new()
         .step(WHITE, 0, TransitionStyle::Step)
-        .build()
-        .unwrap();
+        .build_const();
 
-    assert_eq!(sequence.evaluate(0).0, WHITE);
+    assert_eq!(SEQUENCE.evaluate(0).0, WHITE);
 }
 
 /// Loads a single Step to WHITE, so the color reaching the LED is the brightness
 /// factor's effect on its own - no easing or interpolation in play.
 fn white_at_brightness(
-    sequencer: &mut rgb_sequencer::RgbSequencer<common::MockLed, 4>,
+    sequencer: &mut rgb_sequencer::RgbSequencer<common::MockLed>,
     brightness: u16,
 ) -> rgb_sequencer::Rgb {
-    sequencer.load(
-        SequenceBuilder::<4>::new()
-            .step(WHITE, 1000, TransitionStyle::Step)
-            .build()
-            .unwrap(),
-    );
+    static WHITE_HOLD: RgbSequenceBuf<1> = SequenceBuilder::new()
+        .step(WHITE, 1000, TransitionStyle::Step)
+        .build_const();
+
+    sequencer.load(&WHITE_HOLD);
     sequencer.set_brightness(brightness);
     sequencer.start(0).unwrap();
     sequencer.service(0).unwrap();
@@ -288,7 +285,7 @@ fn full_brightness_bypasses_scaling() {
     use rgb_sequencer::{RgbSequencer, SequencerState};
 
     let led = common::MockLed::new();
-    let mut sequencer = RgbSequencer::<common::MockLed, 4>::new(led);
+    let mut sequencer = RgbSequencer::new(led);
 
     assert_eq!(white_at_brightness(&mut sequencer, FULL), WHITE);
     assert_eq!(sequencer.state(), SequencerState::Running);
@@ -301,7 +298,7 @@ fn partial_brightness_scales_exactly() {
     use rgb_sequencer::{Rgb, RgbSequencer};
 
     let led = common::MockLed::new();
-    let mut sequencer = RgbSequencer::<common::MockLed, 4>::new(led);
+    let mut sequencer = RgbSequencer::new(led);
 
     let half = white_at_brightness(&mut sequencer, 32768);
     assert_eq!(half, Rgb::new(32768, 32768, 32768));

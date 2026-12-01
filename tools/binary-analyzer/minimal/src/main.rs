@@ -69,10 +69,10 @@ fn test_sequence() {
 
     // Exercise all API methods on a single sequencer
     if let Ok(seq) = sequence {
-        let mut sequencer = RgbSequencer::new(led);
+        let mut sequencer = RgbSequencer::with_storage(led);
 
         // Load and start
-        sequencer.load(seq);
+        sequencer.load_owned(seq);
         let _ = sequencer.start(now());
 
         // Service (updates LED)
@@ -102,8 +102,8 @@ fn test_sequence() {
         .build();
 
     if let Ok(seq) = endless {
-        let mut sequencer = RgbSequencer::new(MinimalLed);
-        sequencer.load(seq);
+        let mut sequencer = RgbSequencer::with_storage(MinimalLed);
+        sequencer.load_owned(seq);
         let _ = sequencer.start(now());
         let _ = sequencer.service(now());
         core::hint::black_box(sequencer);

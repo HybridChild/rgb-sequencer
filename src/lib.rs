@@ -15,7 +15,11 @@
 //!
 //! - **`Rgb`** - 16-bit-per-channel color (`0..=65535`)
 //! - **`RgbSequence`** - Defines an animation (steps, loops, transitions, colors)
-//! - **`RgbSequencer`** - Controls a single LED through sequences with state management
+//! - **`RgbSequenceBuf<N>`** - Stores a sequence of up to `N` steps; built at compile
+//!   time into a `static`, or at run time
+//! - **`SequenceBuilder`** - Builds step-based sequences, in a `const` context too
+//! - **`RgbSequencer`** - Controls a single LED through sequences with state management,
+//!   borrowing a `&'static` sequence or owning one
 //! - **`RgbLed`** - Trait for LED hardware abstraction
 //! - **`TransitionStyle`** - How to animate between colors (Step, Linear, EaseIn/Out)
 //!
@@ -36,7 +40,8 @@ pub use color::Rgb;
 pub use command::{SequencerAction, SequencerCommand};
 pub use sequence::{RgbSequence, RgbSequenceBuf, SequenceBuilder, StepPosition};
 pub use sequencer::{
-    DEFAULT_COLOR_EPSILON, Position, RgbLed, RgbSequencer, SequencerError, SequencerState,
+    DEFAULT_COLOR_EPSILON, NoStorage, Position, RgbLed, RgbSequencer, SequencerError,
+    SequencerState,
 };
 pub use types::{LoopCount, SequenceError, SequenceStep, ServiceTiming, TransitionStyle};
 
@@ -66,41 +71,3 @@ pub const CYAN: Rgb = Rgb::new(0, FULL, FULL);
 
 /// Magenta color (red + blue).
 pub const MAGENTA: Rgb = Rgb::new(FULL, 0, FULL);
-
-// Type aliases for common sequencer capacities
-
-/// RGB sequencer with capacity for 4 steps.
-pub type RgbSequencer4<L> = RgbSequencer<L, 4>;
-
-/// RGB sequencer with capacity for 8 steps.
-pub type RgbSequencer8<L> = RgbSequencer<L, 8>;
-
-/// RGB sequencer with capacity for 16 steps.
-pub type RgbSequencer16<L> = RgbSequencer<L, 16>;
-
-/// RGB sequence with capacity for 4 steps.
-pub type RgbSequence4 = RgbSequenceBuf<4>;
-
-/// RGB sequence with capacity for 8 steps.
-pub type RgbSequence8 = RgbSequenceBuf<8>;
-
-/// RGB sequence with capacity for 16 steps.
-pub type RgbSequence16 = RgbSequenceBuf<16>;
-
-/// Sequencer action with capacity for 4 steps.
-pub type SequencerAction4 = SequencerAction<4>;
-
-/// Sequencer action with capacity for 8 steps.
-pub type SequencerAction8 = SequencerAction<8>;
-
-/// Sequencer action with capacity for 16 steps.
-pub type SequencerAction16 = SequencerAction<16>;
-
-/// Sequencer command with capacity for 4 steps.
-pub type SequencerCommand4<Id> = SequencerCommand<Id, 4>;
-
-/// Sequencer command with capacity for 8 steps.
-pub type SequencerCommand8<Id> = SequencerCommand<Id, 8>;
-
-/// Sequencer command with capacity for 16 steps.
-pub type SequencerCommand16<Id> = SequencerCommand<Id, 16>;
