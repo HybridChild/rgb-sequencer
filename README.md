@@ -124,8 +124,8 @@ Measured with [binary-analyzer](tools/binary-analyzer/README.md) against a minim
 
 | Target | Flash |
 |--------|-------|
-| `thumbv6m-none-eabi` (Cortex-M0/M0+, no FPU) | 3256 B |
-| `thumbv7em-none-eabihf` (Cortex-M4F/M7, FPU) | 2756 B |
+| `thumbv6m-none-eabi` (Cortex-M0/M0+, no FPU) | 3032 B |
+| `thumbv7em-none-eabihf` (Cortex-M4F/M7, FPU) | 2528 B |
 
 The reference binary drives a finite and an endless sequence through every API method, with the clock reading hidden from the optimizer. Neither target links a soft-float routine or a 64-bit divide. Full report in [binary_report.md](reports/binary_report.md).
 

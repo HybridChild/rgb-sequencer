@@ -5,13 +5,17 @@ use crate::color::Rgb;
 use crate::fixed::{HALF, ONE, SHIFT, div_rem, mul_q15, progress_q15, remainder};
 use crate::types::{LoopCount, SequenceError, SequenceStep, ServiceTiming, TransitionStyle};
 use core::num::NonZeroU32;
-use heapless::Vec;
+use core::ops::Deref;
 
 /// Longest loop a sequence may have, in milliseconds.
 ///
 /// The loop position is found by [`remainder`], whose running remainder is doubled in a
 /// `u32` and so must stay below 2^31.
 const MAX_LOOP_DURATION_MS: u32 = 1 << 31;
+
+/// Fills the step slots a sequence does not use. Never read: every lookup stops at the
+/// step count.
+const UNUSED_STEP: SequenceStep = SequenceStep::new(BLACK, 0, TransitionStyle::Step);
 
 /// Applies easing curve to linear progress, both as Q0.15 fractions (`0..=ONE`).
 ///
@@ -77,9 +81,16 @@ enum Lookup {
 }
 
 /// An RGB color sequence.
+///
+/// The type comes in two forms, as an array and a slice do. [`RgbSequenceBuf<N>`] holds
+/// up to `N` steps: the builder makes one, and a `static` or an owning sequencer stores
+/// one. `RgbSequence`, with its default parameter, is the same sequence with the capacity
+/// left out of its type, and is what playback reads. A `&RgbSequenceBuf<N>` coerces to
+/// `&RgbSequence`, and every method of `RgbSequence` can be called on an
+/// `RgbSequenceBuf<N>` directly.
 #[derive(Debug, Clone)]
-pub struct RgbSequence<const N: usize> {
-    steps: Vec<SequenceStep, N>,
+pub struct RgbSequence<S: ?Sized = [SequenceStep]> {
+    len: usize,
     loop_count: LoopCount,
     start_color: Option<Rgb>,
     landing_color: Option<Rgb>,
@@ -87,44 +98,69 @@ pub struct RgbSequence<const N: usize> {
 
     color_fn: Option<fn(Rgb, u64) -> Rgb>,
     timing_fn: Option<fn(u64) -> ServiceTiming>,
+
+    /// The first `len` entries are the steps. Last, so that it can be unsized.
+    steps: S,
 }
 
-impl<const N: usize> RgbSequence<N> {
-    /// Creates a new sequence builder for step-based sequences.
-    pub fn builder() -> SequenceBuilder<N> {
-        SequenceBuilder::new()
-    }
+/// An RGB color sequence with room for `N` steps.
+///
+/// Build one with [`SequenceBuilder`], in a `const` or `static` initializer as well as at
+/// run time. Function-based sequences have no steps and use `N = 0`.
+pub type RgbSequenceBuf<const N: usize> = RgbSequence<[SequenceStep; N]>;
 
+impl<const N: usize> RgbSequenceBuf<N> {
     /// Creates a function-based sequence for algorithmic animations.
     ///
     /// The `color_fn` receives the base color and the elapsed milliseconds, returning the
     /// current color. The `timing_fn` receives the elapsed milliseconds and returns when
     /// to service next, which reaches the caller of `service()` unchanged.
-    pub fn from_function(
+    pub const fn from_function(
         base_color: Rgb,
         color_fn: fn(Rgb, u64) -> Rgb,
         timing_fn: fn(u64) -> ServiceTiming,
     ) -> Self {
         Self {
-            steps: Vec::new(),
+            len: 0,
             loop_count: LoopCount::Finite(1),
             landing_color: None,
             loop_duration_ms: 0,
             start_color: Some(base_color),
             color_fn: Some(color_fn),
             timing_fn: Some(timing_fn),
+            steps: [UNUSED_STEP; N],
         }
     }
 
     /// Creates a simple solid color sequence with zero duration.
     ///
     /// Returns `SequenceError::CapacityExceeded` if `N < 1`.
-    pub fn solid(color: Rgb) -> Result<Self, SequenceError> {
-        Self::builder()
-            .step(color, 0, TransitionStyle::Step)?
+    pub const fn solid(color: Rgb) -> Result<Self, SequenceError> {
+        SequenceBuilder::new()
+            .step(color, 0, TransitionStyle::Step)
             .build()
     }
+}
 
+impl<const N: usize> Deref for RgbSequenceBuf<N> {
+    type Target = RgbSequence;
+
+    #[inline(always)]
+    fn deref(&self) -> &RgbSequence {
+        self
+    }
+}
+
+impl<const N: usize> AsRef<RgbSequence> for RgbSequenceBuf<N> {
+    #[inline(always)]
+    fn as_ref(&self) -> &RgbSequence {
+        self
+    }
+}
+
+// Playback is implemented once, on the form without a capacity, so a program that uses
+// sequences of several capacities carries one copy of it.
+impl RgbSequence {
     /// Evaluates color and next service time at `elapsed_ms` milliseconds.
     ///
     /// Returns `(color, timing)`, where timing is [`ServiceTiming::Continuous`] while the
@@ -138,7 +174,7 @@ impl<const N: usize> RgbSequence<N> {
         }
 
         // Validation rejects empty step-based sequences, so this is never taken.
-        if self.steps.is_empty() {
+        if self.steps().is_empty() {
             return (BLACK, ServiceTiming::Complete);
         }
 
@@ -216,7 +252,7 @@ impl<const N: usize> RgbSequence<N> {
         // Step ends never exceed the loop duration, which `build()` caps at 2^31 ms.
         let mut step_start_ms = 0u32;
 
-        for (step_index, step) in self.steps.iter().enumerate() {
+        for (step_index, step) in self.steps().iter().enumerate() {
             let step_end_ms = step_start_ms + step.duration_ms;
 
             if time_in_loop_ms < step_end_ms {
@@ -231,7 +267,7 @@ impl<const N: usize> RgbSequence<N> {
             step_start_ms = step_end_ms;
         }
 
-        let last_index = self.steps.len() - 1;
+        let last_index = self.steps().len() - 1;
         Lookup::Step {
             step_index: last_index,
             time_in_step_ms: self.steps()[last_index].duration_ms,
@@ -240,22 +276,20 @@ impl<const N: usize> RgbSequence<N> {
         }
     }
 
-    /// The steps as a slice, which is what to index.
+    /// The steps in use, without the unused slots after them.
     ///
-    /// Never index the `Vec` itself: heapless implements `Index` on `Vec` as a trait call
-    /// that size-optimised builds keep out of line, one copy per `N`, while indexing a
-    /// slice is built into the language. Always inlined, so the code is the same as
-    /// indexing the slice in place.
+    /// The step count never exceeds the storage, so the fallback is never taken. It links
+    /// in less code than the panic that slicing with `[..self.len]` would.
     #[inline(always)]
     fn steps(&self) -> &[SequenceStep] {
-        self.steps.as_slice()
+        self.steps.get(..self.len).unwrap_or_default()
     }
 
     /// Returns the color shown once the sequence is complete.
     #[inline]
     fn final_color(&self) -> Rgb {
         self.landing_color
-            .unwrap_or(self.steps.last().unwrap().color)
+            .unwrap_or(self.steps().last().unwrap().color)
     }
 
     /// Interpolates color within an interpolating step, with easing applied.
@@ -270,7 +304,7 @@ impl<const N: usize> RgbSequence<N> {
         // from the last step's color otherwise.
         let previous_color = match (step_index, self.start_color) {
             (0, Some(start_color)) if first_loop => start_color,
-            (0, _) => self.steps.last().unwrap().color,
+            (0, _) => self.steps().last().unwrap().color,
             _ => self.steps()[step_index - 1].color,
         };
 
@@ -285,7 +319,7 @@ impl<const N: usize> RgbSequence<N> {
     /// Includes step index, loop index, and timing information within the current step.
     /// Returns `None` if the sequence is empty or function-based.
     pub fn find_step_position(&self, elapsed_ms: u64) -> Option<StepPosition> {
-        let last_index = self.steps.len().checked_sub(1)?;
+        let last_index = self.steps().len().checked_sub(1)?;
 
         let position = match self.lookup(elapsed_ms) {
             Lookup::Complete => {
@@ -348,7 +382,7 @@ impl<const N: usize> RgbSequence<N> {
     /// Returns step count.
     #[inline]
     pub fn step_count(&self) -> usize {
-        self.steps.len()
+        self.len
     }
 
     /// Returns loop count.
@@ -372,7 +406,7 @@ impl<const N: usize> RgbSequence<N> {
     /// Returns step at index.
     #[inline]
     pub fn get_step(&self, index: usize) -> Option<&SequenceStep> {
-        self.steps.get(index)
+        self.steps().get(index)
     }
 
     /// Returns true if function-based.
@@ -382,10 +416,17 @@ impl<const N: usize> RgbSequence<N> {
     }
 }
 
-/// Builder for RGB sequences.
-#[derive(Debug)]
+/// Builder for step-based RGB sequences with room for `N` steps.
+///
+/// Every method is a `const fn`, so a sequence can be built in a `static` initializer and
+/// sit in flash. [`build()`](Self::build) returns any error, and
+/// [`build_const()`](Self::build_const) turns one into a compile error when the sequence
+/// is built in a `const` or `static`.
+#[derive(Debug, Clone)]
 pub struct SequenceBuilder<const N: usize> {
-    steps: Vec<SequenceStep, N>,
+    steps: [SequenceStep; N],
+    /// Steps added, which is more than `N` once one did not fit.
+    len: usize,
     loop_count: LoopCount,
     landing_color: Option<Rgb>,
     start_color: Option<Rgb>,
@@ -393,10 +434,11 @@ pub struct SequenceBuilder<const N: usize> {
 
 impl<const N: usize> SequenceBuilder<N> {
     /// Creates a new sequence builder.
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
-            steps: Vec::new(),
-            loop_count: LoopCount::default(),
+            steps: [UNUSED_STEP; N],
+            len: 0,
+            loop_count: LoopCount::Finite(1),
             landing_color: None,
             start_color: None,
         }
@@ -404,27 +446,24 @@ impl<const N: usize> SequenceBuilder<N> {
 
     /// Adds a step lasting `duration_ms` milliseconds to the sequence.
     ///
-    /// Returns `SequenceError::CapacityExceeded` once `N` steps have been added.
-    pub fn step(
-        mut self,
-        color: Rgb,
-        duration_ms: u32,
-        transition: TransitionStyle,
-    ) -> Result<Self, SequenceError> {
-        self.steps
-            .push(SequenceStep::new(color, duration_ms, transition))
-            .map_err(|_| SequenceError::CapacityExceeded)?;
-        Ok(self)
+    /// A step beyond the capacity `N` is not stored, and `build()` then returns
+    /// `SequenceError::CapacityExceeded`.
+    pub const fn step(mut self, color: Rgb, duration_ms: u32, transition: TransitionStyle) -> Self {
+        if self.len < N {
+            self.steps[self.len] = SequenceStep::new(color, duration_ms, transition);
+        }
+        self.len = self.len.saturating_add(1);
+        self
     }
 
     /// Sets loop count (default: `Finite(1)`).
-    pub fn loop_count(mut self, count: LoopCount) -> Self {
+    pub const fn loop_count(mut self, count: LoopCount) -> Self {
         self.loop_count = count;
         self
     }
 
     /// Sets landing color shown after sequence completes (finite sequences only).
-    pub fn landing_color(mut self, color: Rgb) -> Self {
+    pub const fn landing_color(mut self, color: Rgb) -> Self {
         self.landing_color = Some(color);
         self
     }
@@ -432,7 +471,7 @@ impl<const N: usize> SequenceBuilder<N> {
     /// Sets the color the first step fades in from on the first loop.
     ///
     /// The first step must fade; `build()` rejects a start color before a `Step`.
-    pub fn start_color(mut self, color: Rgb) -> Self {
+    pub const fn start_color(mut self, color: Rgb) -> Self {
         self.start_color = Some(color);
         self
     }
@@ -440,17 +479,25 @@ impl<const N: usize> SequenceBuilder<N> {
     /// Builds and validates sequence.
     ///
     /// Returns error if:
+    /// - More than `N` steps were added
     /// - Sequence is empty
     /// - Has zero-duration steps with TransitionStyle != Step
     /// - Has start_color and first step is Step transition
     /// - Has landing_color with infinite loop
     /// - Step durations add up to more than 2^31 ms
-    pub fn build(self) -> Result<RgbSequence<N>, SequenceError> {
-        if self.steps.is_empty() {
+    pub const fn build(self) -> Result<RgbSequenceBuf<N>, SequenceError> {
+        if self.len > N {
+            return Err(SequenceError::CapacityExceeded);
+        }
+
+        if self.len == 0 {
             return Err(SequenceError::EmptySequence);
         }
 
-        for step in &self.steps {
+        // `for` is not available in a `const fn`, so the steps are walked by index.
+        let mut index = 0;
+        while index < self.len {
+            let step = &self.steps[index];
             if step.duration_ms == 0
                 && matches!(
                     step.transition,
@@ -462,13 +509,11 @@ impl<const N: usize> SequenceBuilder<N> {
             {
                 return Err(SequenceError::ZeroDurationWithInterpolation);
             }
+            index += 1;
         }
 
         // Validate start_color is only set when first sequence step has TransitionStyle != Step
-        if self.start_color.is_some()
-            && let Some(first_step) = self.steps.first()
-            && matches!(first_step.transition, TransitionStyle::Step)
-        {
+        if self.start_color.is_some() && matches!(self.steps[0].transition, TransitionStyle::Step) {
             return Err(SequenceError::StartColorWithStepTransition);
         }
 
@@ -480,22 +525,48 @@ impl<const N: usize> SequenceBuilder<N> {
         // Cache the loop duration so evaluation never sums the steps. A sum that
         // overflows a `u32` is past the cap too.
         let mut loop_duration_ms = 0u32;
-        for step in &self.steps {
-            loop_duration_ms = loop_duration_ms
-                .checked_add(step.duration_ms)
-                .filter(|&total| total <= MAX_LOOP_DURATION_MS)
-                .ok_or(SequenceError::LoopTooLong)?;
+        let mut index = 0;
+        while index < self.len {
+            loop_duration_ms = match loop_duration_ms.checked_add(self.steps[index].duration_ms) {
+                Some(total) if total <= MAX_LOOP_DURATION_MS => total,
+                _ => return Err(SequenceError::LoopTooLong),
+            };
+            index += 1;
         }
 
         Ok(RgbSequence {
-            steps: self.steps,
+            len: self.len,
             loop_count: self.loop_count,
             landing_color: self.landing_color,
             loop_duration_ms,
             start_color: self.start_color,
             color_fn: None,
             timing_fn: None,
+            steps: self.steps,
         })
+    }
+
+    /// Builds and validates the sequence, panicking with the error's message if it is
+    /// invalid.
+    ///
+    /// Meant for `const` and `static` initializers, where the panic is a compile error,
+    /// so an invalid sequence never reaches the firmware:
+    ///
+    /// ```compile_fail
+    /// use rgb_sequencer::{RED, RgbSequenceBuf, SequenceBuilder, TransitionStyle};
+    ///
+    /// // error: zero-duration steps must use Step transition ...
+    /// static FADE: RgbSequenceBuf<1> = SequenceBuilder::new()
+    ///     .step(RED, 0, TransitionStyle::Linear)
+    ///     .build_const();
+    /// ```
+    ///
+    /// At run time, use [`build()`](Self::build) and handle the error instead.
+    pub const fn build_const(self) -> RgbSequenceBuf<N> {
+        match self.build() {
+            Ok(sequence) => sequence,
+            Err(error) => panic!("{}", error.message()),
+        }
     }
 }
 

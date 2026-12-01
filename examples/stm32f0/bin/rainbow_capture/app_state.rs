@@ -2,7 +2,7 @@ use rtt_target::rprintln;
 use stm32f0xx_hal::prelude::*;
 
 use rgb_sequencer::{
-    BLACK, RgbSequence8, RgbSequencer8, SequencerState, ServiceTiming, TransitionStyle,
+    BLACK, RgbSequencer8, SequenceBuilder, SequencerState, ServiceTiming, TransitionStyle,
 };
 use stm32f0::clock;
 
@@ -31,9 +31,8 @@ impl AppState {
 
         // Create and load sequences
         let sequence_1 = create_rainbow_sequence();
-        let sequence_2 = RgbSequence8::builder()
+        let sequence_2 = SequenceBuilder::<8>::new()
             .step(BLACK, 0, TransitionStyle::Step)
-            .unwrap()
             .build()
             .unwrap();
 
@@ -73,10 +72,9 @@ impl AppState {
                 let (r, g, b) = captured_color.to_u8();
                 rprintln!("Captured: R={} G={} B={}", r, g, b);
 
-                let transition_sequence = RgbSequence8::builder()
+                let transition_sequence = SequenceBuilder::<8>::new()
                     .start_color(old_color)
                     .step(captured_color, 2000, TransitionStyle::Linear)
-                    .unwrap()
                     .build()
                     .unwrap();
 

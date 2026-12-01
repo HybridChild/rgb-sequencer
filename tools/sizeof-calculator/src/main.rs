@@ -10,7 +10,8 @@
 //!   cat ../../reports/sizeof_report.md
 
 use rgb_sequencer::{
-    LoopCount, Rgb, RgbLed, RgbSequence, RgbSequencer, SequenceStep, ServiceTiming, TransitionStyle,
+    LoopCount, Rgb, RgbLed, RgbSequenceBuf, RgbSequencer, SequenceStep, ServiceTiming,
+    TransitionStyle,
 };
 use std::fs::File;
 use std::io::Write;
@@ -141,7 +142,7 @@ fn write_led_sizes(f: &mut File) -> std::io::Result<()> {
 }
 
 fn write_sequence_row<const N: usize>(f: &mut File) -> std::io::Result<()> {
-    let total_size = size_of::<RgbSequence<N>>();
+    let total_size = size_of::<RgbSequenceBuf<N>>();
     let storage_cost = size_of::<SequenceStep>() * N;
     writeln!(
         f,
@@ -156,7 +157,7 @@ fn write_sequence_row<const N: usize>(f: &mut File) -> std::io::Result<()> {
 fn write_sequence_table(f: &mut File) -> std::io::Result<()> {
     writeln!(f, "## Sequence Memory Usage")?;
     writeln!(f)?;
-    writeln!(f, "### `RgbSequence<N>`")?;
+    writeln!(f, "### `RgbSequenceBuf<N>`")?;
     writeln!(f)?;
     writeln!(f, "| Capacity | Total Size | Storage Cost | Overhead |")?;
     writeln!(f, "|----------|------------|--------------|----------|")?;
@@ -171,7 +172,7 @@ fn write_sequence_table(f: &mut File) -> std::io::Result<()> {
 
 fn write_sequencer_row<L: RgbLed, const N: usize>(f: &mut File) -> std::io::Result<()> {
     let total_size = size_of::<RgbSequencer<L, N>>();
-    let sequence_size = size_of::<RgbSequence<N>>();
+    let sequence_size = size_of::<RgbSequenceBuf<N>>();
     writeln!(
         f,
         "| {} | {} B | {} B | {} B |",

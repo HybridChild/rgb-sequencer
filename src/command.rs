@@ -1,6 +1,6 @@
 //! Command-based control for sequencers.
 
-use crate::sequence::RgbSequence;
+use crate::sequence::RgbSequenceBuf;
 
 /// Actions for controlling sequencers.
 ///
@@ -9,7 +9,7 @@ use crate::sequence::RgbSequence;
 #[derive(Debug, Clone)]
 pub enum SequencerAction<const N: usize> {
     /// Load sequence (transitions to `Loaded` state).
-    Load(RgbSequence<N>),
+    Load(RgbSequenceBuf<N>),
     /// Start loaded sequence (requires `Loaded` state).
     Start,
     /// Stop and turn off LED (keeps sequence loaded).

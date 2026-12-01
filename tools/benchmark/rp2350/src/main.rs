@@ -15,7 +15,7 @@ use bench::{
     BENCH_ITERATIONS, BenchLed, HardwareTimer, RpTimer, WARMUP_ITERATIONS, cycles_to_micros,
 };
 
-use rgb_sequencer::{LoopCount, RgbSequence, RgbSequencer, TransitionStyle};
+use rgb_sequencer::{LoopCount, RgbSequencer, SequenceBuilder, TransitionStyle};
 
 // RP2350 boot block - required for the chip to boot
 #[unsafe(link_section = ".start_block")]
@@ -74,13 +74,13 @@ fn main() -> ! {
     ) -> u32 {
         let led = BenchLed::new();
         let mut sequencer = RgbSequencer::<BenchLed, N>::new(led);
-        let mut builder = RgbSequence::<N>::builder();
+        let mut builder = SequenceBuilder::<N>::new();
 
         for i in 0..N {
             // Spread hues evenly around the wheel; u16 spans the full circle.
             let hue = (i as u32 * 65536 / N as u32) as u16;
             let color = rgb_sequencer::colors::hue(hue);
-            builder = builder.step(color, STEP_DURATION_MS, transition).unwrap();
+            builder = builder.step(color, STEP_DURATION_MS, transition);
         }
 
         let sequence = builder.loop_count(LoopCount::Infinite).build().unwrap();

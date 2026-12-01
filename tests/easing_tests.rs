@@ -6,7 +6,7 @@
 
 mod common;
 
-use rgb_sequencer::sequence::RgbSequence;
+use rgb_sequencer::sequence::{RgbSequenceBuf, SequenceBuilder};
 use rgb_sequencer::types::TransitionStyle;
 use rgb_sequencer::{BLACK, FULL, WHITE};
 
@@ -24,17 +24,16 @@ const ALL_STYLES: [TransitionStyle; 5] = [
 
 /// Builds a BLACK -> WHITE step whose duration matches the Q0.15 scale, so elapsed
 /// milliseconds and progress units are the same number.
-fn curve(style: TransitionStyle) -> RgbSequence<4> {
-    RgbSequence::<4>::builder()
+fn curve(style: TransitionStyle) -> RgbSequenceBuf<4> {
+    SequenceBuilder::<4>::new()
         .start_color(BLACK)
         .step(WHITE, ONE, style)
-        .unwrap()
         .build()
         .unwrap()
 }
 
 /// Reads eased progress back out of the interpolated color, in Q0.15 units.
-fn eased_at(sequence: &RgbSequence<4>, t: u32) -> u32 {
+fn eased_at(sequence: &RgbSequenceBuf<4>, t: u32) -> u32 {
     let color = sequence.evaluate(t as u64).0;
     // Invert lerp(0, 65535, eased): channel = (65535 * eased) >> 15.
     (color.r as u32 * ONE + 32767) / 65535
@@ -124,9 +123,8 @@ fn easing_curves_pass_through_the_midpoint_as_expected() {
 fn step_transition_holds_its_target_for_the_whole_duration() {
     // No start_color here: the builder rejects pairing it with Step, since there is
     // nothing to interpolate from.
-    let sequence = RgbSequence::<4>::builder()
+    let sequence = SequenceBuilder::<4>::new()
         .step(WHITE, ONE, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -144,11 +142,10 @@ fn step_transition_holds_its_target_for_the_whole_duration() {
 // both the unshifted range and durations wide enough to need it.
 
 /// Builds a linear BLACK -> WHITE step of an arbitrary duration.
-fn ramp(duration_ms: u32) -> RgbSequence<4> {
-    RgbSequence::<4>::builder()
+fn ramp(duration_ms: u32) -> RgbSequenceBuf<4> {
+    SequenceBuilder::<4>::new()
         .start_color(BLACK)
         .step(WHITE, duration_ms, TransitionStyle::Linear)
-        .unwrap()
         .build()
         .unwrap()
 }
@@ -258,9 +255,8 @@ fn progress_never_overshoots_its_target() {
 #[test]
 fn zero_duration_step_reports_complete_rather_than_dividing() {
     // A zero-duration step must short-circuit before the progress division.
-    let sequence = RgbSequence::<4>::builder()
+    let sequence = SequenceBuilder::<4>::new()
         .step(WHITE, 0, TransitionStyle::Step)
-        .unwrap()
         .build()
         .unwrap();
 
@@ -274,9 +270,8 @@ fn white_at_brightness(
     brightness: u16,
 ) -> rgb_sequencer::Rgb {
     sequencer.load(
-        RgbSequence::<4>::builder()
+        SequenceBuilder::<4>::new()
             .step(WHITE, 1000, TransitionStyle::Step)
-            .unwrap()
             .build()
             .unwrap(),
     );

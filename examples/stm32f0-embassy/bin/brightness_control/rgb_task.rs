@@ -4,7 +4,8 @@ use embassy_stm32::peripherals::TIM3;
 use embassy_stm32::timer::simple_pwm::SimplePwm;
 use embassy_time::{Instant, Timer};
 use rgb_sequencer::{
-    LoopCount, Rgb, RgbLed, RgbSequence8, RgbSequencer8, ServiceTiming, TransitionStyle,
+    LoopCount, Rgb, RgbLed, RgbSequence8, RgbSequencer8, SequenceBuilder, ServiceTiming,
+    TransitionStyle,
 };
 
 use crate::types::RGB_COMMAND_CHANNEL;
@@ -63,43 +64,37 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> RgbLed for EmbassyPwm
 fn create_rainbow_sequence() -> RgbSequence8 {
     use rgb_sequencer::colors::{degrees, hue};
 
-    RgbSequence8::builder()
+    SequenceBuilder::<8>::new()
         .step(
             hue(degrees(0)), // Red
             2000,
             TransitionStyle::Linear,
         )
-        .unwrap()
         .step(
             hue(degrees(60)), // Yellow
             2000,
             TransitionStyle::Linear,
         )
-        .unwrap()
         .step(
             hue(degrees(120)), // Green
             2000,
             TransitionStyle::Linear,
         )
-        .unwrap()
         .step(
             hue(degrees(180)), // Cyan
             2000,
             TransitionStyle::Linear,
         )
-        .unwrap()
         .step(
             hue(degrees(240)), // Blue
             2000,
             TransitionStyle::Linear,
         )
-        .unwrap()
         .step(
             hue(degrees(300)), // Magenta
             2000,
             TransitionStyle::Linear,
         )
-        .unwrap()
         .loop_count(LoopCount::Infinite)
         .build()
         .unwrap()
