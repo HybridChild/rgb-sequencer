@@ -137,15 +137,15 @@ CPU cycles per `service()` call, measured with the [benchmark tool](tools/benchm
 
 | Transition | M0+ N=4 | M0+ N=32 | M33F N=4 | M33F N=32 |
 |------------|--------:|---------:|---------:|----------:|
-| Step       |     595 |      915 |      350 |       538 |
-| Linear     |     745 |     1065 |      406 |       590 |
-| EaseIn     |     750 |     1065 |      408 |       600 |
-| EaseOut    |     750 |     1072 |      414 |       606 |
-| EaseInOut  |     750 |     1075 |      420 |       606 |
+| Step       |     582 |      899 |      350 |       538 |
+| Linear     |     725 |     1035 |      406 |       590 |
+| EaseIn     |     725 |     1040 |      408 |       600 |
+| EaseOut    |     731 |     1046 |      414 |       606 |
+| EaseInOut  |     736 |     1051 |      420 |       606 |
 
 RP2040 (Cortex-M0+, 125 MHz) and RP2350 (Cortex-M33F, 150 MHz). Full results in [rp2040_benchmarks.md](reports/rp2040_benchmarks.md) and [rp2350_benchmarks.md](reports/rp2350_benchmarks.md).
 
-Choose a transition style for how it looks, not what it costs: interpolating adds about 150 cycles over `Step` on the M0+ and about 60 on the M33F, and the four interpolating curves are within about 20 cycles of each other. Choose the number of steps for the animation, not for speed: each step costs the search about 11 cycles on the M0+ and 7 on the M33F, so `N=32` costs about 1.5× `N=4`, and unused capacity costs nothing.
+Choose a transition style for how it looks, not what it costs: interpolating adds about 140 cycles over `Step` on the M0+ and about 55 on the M33F, and the four interpolating curves are within about 20 cycles of each other. Choose the number of steps for the animation, not for speed: each step costs the search about 11 cycles on the M0+ and 7 on the M33F, so `N=32` costs about 1.5× `N=4`, and unused capacity costs nothing.
 
 ## License
 

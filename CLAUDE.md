@@ -66,11 +66,11 @@ Flash footprint measured with `tools/binary-analyzer` (`reports/binary_report.md
 - **Non-FPU (thumbv6m, Cortex-M0/M0+)**: 2948 B
 - **FPU (thumbv7em, Cortex-M4F/M7)**: 2448 B
 
-`service()` cycles measured with `tools/benchmark/` on RP2040 (Cortex-M0+) and RP2350 (Cortex-M33F): `reports/rp2040_benchmarks.md` and `reports/rp2350_benchmarks.md`. RP2040 Step costs 595 cycles at N=4 and 915 at N=32.
+`service()` cycles measured with `tools/benchmark/` on RP2040 (Cortex-M0+) and RP2350 (Cortex-M33F): `reports/rp2040_benchmarks.md` and `reports/rp2350_benchmarks.md`. RP2040 Step costs 582 cycles at N=4 and 899 at N=32.
 
 **When providing guidance:**
 - Don't warn about easing costing more than Linear - the four interpolating curves are within about 20 cycles of each other
-- Don't suggest Step transitions for performance - interpolating adds about 150 cycles on RP2040 and 60 on RP2350, about 1 µs
+- Don't suggest Step transitions for performance - interpolating adds about 140 cycles on RP2040 and 55 on RP2350, about 1 µs
 - Capacity is free at run time - the step search walks only the steps in use, at about 11 cycles per step on RP2040 (7 on RP2350), so 32 steps cost about 1.5x 4 steps. Size `N` for the sequence, not for speed
 - Avoid speculative performance claims; the files in `reports/` hold real numbers, use them
 
