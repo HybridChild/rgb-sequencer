@@ -150,12 +150,18 @@ jobs:
   examples:
     name: Example Projects
     runs-on: ubuntu-latest
+    env:
+      # RUSTFLAGS replaces the rustflags in .cargo/config.toml, so each example's link scripts are repeated here
+      RUSTFLAGS: ${{ matrix.rustflags }}
     strategy:
       matrix:
-        example:
-          - rp-pico
-          - stm32f0
-          - stm32f0-embassy
+        include:
+          - example: rp-pico
+            rustflags: "-D warnings -C link-arg=-Tlink.x"
+          - example: stm32f0
+            rustflags: "-D warnings -C link-arg=-Tlink.x"
+          - example: stm32f0-embassy
+            rustflags: "-D warnings -C link-arg=-Tlink.x -C link-arg=-Tdefmt.x"
     steps:
       - uses: actions/checkout@v7
 
