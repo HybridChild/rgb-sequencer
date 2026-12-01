@@ -52,8 +52,6 @@ pub enum SequencerError {
         /// Actual current state.
         actual: SequencerState,
     },
-    /// No sequence loaded.
-    NoSequenceLoaded,
 }
 
 impl core::fmt::Display for SequencerError {
@@ -66,9 +64,6 @@ impl core::fmt::Display for SequencerError {
                     "invalid state: expected {}, but sequencer is in {:?}",
                     expected, actual
                 )
-            }
-            SequencerError::NoSequenceLoaded => {
-                write!(f, "no sequence loaded")
             }
         }
     }
@@ -174,10 +169,6 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
             return Err(self.invalid_state("Loaded"));
         }
 
-        if self.sequence.is_none() {
-            return Err(SequencerError::NoSequenceLoaded);
-        }
-
         self.playback = Playback::Running { origin: now };
         Ok(())
     }
@@ -200,10 +191,6 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
     pub fn restart(&mut self, now: u64) -> Result<(), SequencerError> {
         match self.playback {
             Playback::Running { .. } | Playback::Paused { .. } | Playback::Complete => {
-                if self.sequence.is_none() {
-                    return Err(SequencerError::NoSequenceLoaded);
-                }
-
                 self.playback = Playback::Running { origin: now };
                 Ok(())
             }
@@ -254,11 +241,9 @@ impl<L: RgbLed, const N: usize> RgbSequencer<L, N> {
     /// Looks up the sequence's color and timing hint at `now`, before brightness.
     #[inline]
     fn evaluate(&self, now: u64) -> Result<(Rgb, ServiceTiming), SequencerError> {
-        let Playback::Running { origin } = self.playback else {
+        // Every state but `Idle` holds a sequence, so only the state can refuse.
+        let (Playback::Running { origin }, Some(sequence)) = (self.playback, &self.sequence) else {
             return Err(self.invalid_state("Running"));
-        };
-        let Some(sequence) = &self.sequence else {
-            return Err(SequencerError::NoSequenceLoaded);
         };
 
         Ok(sequence.evaluate(now.wrapping_sub(origin)))

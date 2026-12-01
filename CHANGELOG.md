@@ -12,8 +12,8 @@ Flash, measured with `tools/binary-analyzer` (a finite and an endless sequence, 
 
 | Target | Before, `u32` ms clock | Before, `u64` ms clock | After |
 |--------|------------------------|------------------------|-------|
-| `thumbv6m-none-eabi` (Cortex-M0/M0+) | 3720 B | 5000 B | **3268 B** |
-| `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 3212 B | 4460 B | **2764 B** |
+| `thumbv6m-none-eabi` (Cortex-M0/M0+) | 3720 B | 5000 B | **3256 B** |
+| `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 3212 B | 4460 B | **2756 B** |
 
 The 64-bit clock builds linked `__aeabi_uldivmod` and `u64_div_rem`; no build links them now.
 
@@ -119,6 +119,8 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
 - **The clock** must be a `u64` of milliseconds. A 32-bit tick counter has to be widened to 64 bits where it is counted, not cast at the call: cast, it wraps every 49.7 days and a sequence playing across the wrap jumps.
 
 - **`TimeSource`, `TimeInstant`, `TimeDuration`** and the `time` module are removed. `ServiceTiming` is exported from the crate root and `types`, not from `sequencer`.
+
+- **`SequencerError::NoSequenceLoaded`** is removed. No call could return it: every state but `Idle` holds a sequence, and each call refuses `Idle` with `InvalidState`.
 
 ### Added
 

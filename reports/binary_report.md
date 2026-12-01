@@ -1,6 +1,6 @@
 # rgb-sequencer Memory Footprint Analysis
 
-**Generated:** Mon Nov 30 21:27:50 CET 2026  
+**Generated:** Tue Dec  1 05:38:28 CET 2026  
 **Optimization:** `opt-level = "z"`, LTO enabled
 **Cargo arguments:** `--release --no-default-features`
 
@@ -10,8 +10,8 @@ This analysis uses a minimal reference binary to measure the baseline overhead o
 
 | Target | Architecture | .text | .rodata | .data | .bss | Total Flash | Forbidden symbols |
 |--------|--------------|-------|---------|-------|------|-------------|-------------------|
-| `thumbv6m-none-eabi` | ARMv6-M, Cortex-M0/M0+ (no FPU) | 3268B | 0B | 0B | 0B | **3268B** | 0 |
-| `thumbv7em-none-eabihf` | ARMv7E-M, Cortex-M4F/M7 (with FPU) | 2764B | 0B | 0B | 0B | **2764B** | 0 |
+| `thumbv6m-none-eabi` | ARMv6-M, Cortex-M0/M0+ (no FPU) | 3256B | 0B | 0B | 0B | **3256B** | 0 |
+| `thumbv7em-none-eabihf` | ARMv7E-M, Cortex-M4F/M7 (with FPU) | 2756B | 0B | 0B | 0B | **2756B** | 0 |
 
 ---
 
@@ -21,17 +21,17 @@ This analysis uses a minimal reference binary to measure the baseline overhead o
 
 ```
    text	   data	    bss	    dec	    hex	filename
-   3460	      0	      0	   3460	    d84	minimal
+   3448	      0	      0	   3448	    d78	minimal
 
 
 Detailed sections:
 minimal  :
 section              size        addr
 .vector_table         192         0x0
-.text                3268        0xc0
-.rodata                 0       0xd84
+.text                3256        0xc0
+.rodata                 0       0xd78
 .data                   0  0x20000000
-.gnu.sgstubs            0       0xda0
+.gnu.sgstubs            0       0xd80
 .bss                    0  0x20000000
 .uninit                 0  0x20000000
 .debug_abbrev        2352         0x0
@@ -46,7 +46,7 @@ section              size        addr
 .debug_loc            109         0x0
 .debug_pubnames       489         0x0
 .debug_pubtypes        71         0x0
-Total               46392
+Total               46380
 
 
 ```
@@ -63,9 +63,9 @@ none
     Analyzing target/thumbv6m-none-eabi/release/minimal
 
 File  .text   Size         Crate Name
-1.3%  45.2% 1.4KiB       minimal minimal::test_sequence
+1.3%  45.0% 1.4KiB       minimal minimal::test_sequence
 0.5%  16.5%   538B           std compiler_builtins::mem::memcpy
-0.3%  11.9%   390B           std compiler_builtins::int::specialized_div_rem::u32_div_rem
+0.3%  12.0%   390B           std compiler_builtins::int::specialized_div_rem::u32_div_rem
 0.1%   3.4%   110B           std __aeabi_memcpy8
 0.1%   3.3%   108B           std __clzsi2
 0.1%   2.3%    76B rgb_sequencer rgb_sequencer::sequence::apply_easing
@@ -84,7 +84,7 @@ File  .text   Size         Crate Name
 0.0%   0.3%    10B           std __aeabi_uidiv
 0.0%   0.2%     8B           std core::result::unwrap_failed
 0.1%   1.8%    60B               And 9 smaller methods. Use -n N to show more.
-2.8% 100.0% 3.2KiB               .text section size, the file size is 114.3KiB
+2.8% 100.0% 3.2KiB               .text section size, the file size is 114.4KiB
 ```
 
 ---
@@ -95,15 +95,15 @@ File  .text   Size         Crate Name
 
 ```
    text	   data	    bss	    dec	    hex	filename
-   3788	      0	      0	   3788	    ecc	minimal
+   3780	      0	      0	   3780	    ec4	minimal
 
 
 Detailed sections:
 minimal  :
 section             size        addr
 .vector_table       1024         0x0
-.text               2764       0x400
-.rodata                0       0xecc
+.text               2756       0x400
+.rodata                0       0xec4
 .data                  0  0x20000000
 .gnu.sgstubs           0       0xee0
 .bss                   0  0x20000000
@@ -120,7 +120,7 @@ section             size        addr
 .debug_loc           109         0x0
 .debug_pubnames      702         0x0
 .debug_pubtypes       71         0x0
-Total              27276
+Total              27268
 
 
 ```
@@ -137,9 +137,9 @@ none
     Analyzing target/thumbv7em-none-eabihf/release/minimal
 
 File  .text   Size         Crate Name
-1.5%  51.3% 1.4KiB       minimal minimal::test_sequence
+1.5%  51.2% 1.4KiB       minimal minimal::test_sequence
 0.7%  23.9%   660B           std compiler_builtins::mem::memcpy
-0.2%   5.9%   164B           std __aeabi_memcpy8
+0.2%   6.0%   164B           std __aeabi_memcpy8
 0.1%   2.6%    72B rgb_sequencer rgb_sequencer::sequence::apply_easing
 0.1%   2.6%    72B rgb_sequencer <rgb_sequencer::color::Rgb>::lerp
 0.1%   2.2%    62B   cortex_m_rt Reset
@@ -158,7 +158,7 @@ File  .text   Size         Crate Name
 0.0%   0.2%     6B    panic_halt __rustc::rust_begin_unwind
 0.0%   0.2%     6B   cortex_m_rt DefaultPreInit
 0.0%   0.4%    10B               And 2 smaller methods. Use -n N to show more.
-2.9% 100.0% 2.7KiB               .text section size, the file size is 94.7KiB
+2.8% 100.0% 2.7KiB               .text section size, the file size is 94.7KiB
 ```
 
 ---
