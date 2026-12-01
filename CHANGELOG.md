@@ -136,6 +136,7 @@ RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Aga
 - A pause long enough to overflow the old instant type no longer makes `resume` jump forward. Clock arithmetic wraps, so no value of `now` can make a call panic.
 - The binary analyzer fails if a 64-bit divide or soft-float routine is linked, and CI builds the benchmarks. Tool reports are tracked in `reports/`.
 - `examples/rp-pico` no longer depends on `fugit`.
+- Steps are indexed as a slice, so heapless 0.9.4, whose `Vec` indexing size-optimised builds keep out of line, no longer adds 152 B of flash on `thumbv6m-none-eabi` and 132 B on `thumbv7em-none-eabihf`.
 
 ## [0.3.0] - 2026-08-01
 
