@@ -1,6 +1,6 @@
 # rgb-sequencer
 
-A `no_std`-compatible Rust library for controlling RGB LEDs in embedded systems through timed color sequences.
+A lightweight Rust library for animating individual RGB LEDs in embedded systems through programmable color sequences.
 
 [![Platform](https://img.shields.io/badge/platform-no__std-blue)](https://github.com/HybridChild/rgb-sequencer)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green)](https://github.com/HybridChild/rgb-sequencer)
@@ -9,18 +9,19 @@ A `no_std`-compatible Rust library for controlling RGB LEDs in embedded systems 
 
 ## Overview
 
-**rgb-sequencer** provides a lightweight framework for creating and executing RGB LED animations on resource-constrained embedded devices. Define high-level sequences and let the library handle timing, interpolation, and LED updates.
+**rgb-sequencer** provides a framework for creating and executing RGB LED animations on resource-constrained embedded devices. Define high-level sequences and let the library handle timing, interpolation, and LED updates.
 
 **Key features:**
-- **No floating point** - All color math is fixed-point integer arithmetic, so nothing pulls in soft-float emulation on Cortex-M0/M0+
-- **Sequences in flash** - Constant sequences are `static`s built at compile time, with no RAM and no start-up code, and a broken rule is a compile error
-- **Platform independent** - Hardware is abstracted through the `RgbLed` trait, and time is milliseconds from whatever clock the platform has
 - **Smooth color transitions** - Linear interpolation and quadratic easing
+- **Cortex-M0 friendly** - No floating point: all color math is fixed-point integer arithmetic
+- **Flash or RAM** - Build sequences at compile time into flash, or at run time into RAM
+- **Compile-time validation** - A broken static sequence fails to compile.
+- **Platform independent** - Hardware is abstracted through the `RgbLed` trait
+- **No unnecessary polling** - Service hints allow efficient wake schedules
 - **Brightness control** - Global brightness adjustment without recreating sequences
 - **Pause/resume** - Playback continues exactly where it paused
+- **Drift-free timing** - Sequencers given the same clock stay in sync
 - **Multi-LED support** - Independent sequencers, command-based control
-- **Drift-free timing** - Time-based color calculation prevents drift and enables true synchronization
-- **Efficient timing** - Service hints enable power-efficient operation
 
 ## Quick Start
 
@@ -54,13 +55,13 @@ impl RgbLed for MyLed {
 //    number of steps. It is built at compile time and sits in flash; a broken
 //    rule, such as a fade with no duration, is a compile error.
 static BLINK: RgbSequenceBuf<2> = SequenceBuilder::new()
-    .step(WHITE, 500, TransitionStyle::Step)  // White
-    .step(BLACK, 500, TransitionStyle::Step)  // Off
-    .loop_count(LoopCount::Infinite)          // Loop indefinitely
+    .step(WHITE, 500, TransitionStyle::Step)    // Snap to white and hold
+    .step(BLACK, 500, TransitionStyle::Linear)  // Fade out to off
+    .loop_count(LoopCount::Infinite)            // Loop indefinitely
     .build_const();
 
-// 3. Create sequencer and start. It borrows the static sequence. millis() stands
-//    for your platform's clock: a u64 of milliseconds, passed in wherever time matters.
+// 3. Create sequencer and start. It borrows the static sequence. The sequencer
+//    reads no clock: pass it the time as a u64 count of milliseconds, here millis().
 let led = MyLed { /* ... */ };
 let mut sequencer = RgbSequencer::new(led);
 
@@ -70,11 +71,11 @@ sequencer.load_and_start(&BLINK, millis()).unwrap();
 loop {
     match sequencer.service(millis()).unwrap() {
         ServiceTiming::Continuous => {
-            // Linear transition - sleep for desired frame rate
+            // Color is changing - sleep for desired frame rate
             sleep_ms(16);  // ~60 FPS
         }
         ServiceTiming::Delay(ms) => {
-            // Step transition - sleep for exact duration
+            // Color is holding - sleep until it next changes
             sleep_ms(ms.get());
         }
         ServiceTiming::Complete => {
@@ -89,14 +90,6 @@ loop {
 
 - **[FEATURES.md](docs/FEATURES.md)** - Complete feature guide with examples
 - **[DESIGN.md](docs/DESIGN.md)** - How the animation mechanism works, and the reasons behind the design
-
-## Memory Impact
-
-A sequence built at compile time is a `static` in flash, and a sequencer that plays it holds only a reference. A sequence built at run time is owned by its sequencer, which reserves RAM for the largest one it can hold. [FEATURES.md](docs/FEATURES.md#loading-sequences) lists the sizes.
-
-**Planning tool**: Use the [sizeof-calculator](tools/sizeof-calculator/README.md) to estimate RAM costs for different sequence capacities and LED types. Runs instantly on your host machine.
-
-**Binary analysis**: Use the [binary-analyzer](tools/binary-analyzer/README.md) to measure Flash/RAM overhead on embedded ARM targets with symbol-level breakdowns.
 
 ## Colors
 
@@ -119,18 +112,20 @@ Two scales are in play above, and they are not interchangeable. Channel values a
 
 ### No Floating Point
 
-All color math — progress, easing, interpolation, and brightness — is fixed-point integer arithmetic. Nothing in the library links soft-float emulation, so Cortex-M0/M0+ pays no penalty for `Linear` or easing transitions, and every transition style is practical on every target.
+All color math — progress, easing, interpolation, and brightness — is fixed-point integer arithmetic. Nothing in the library links soft-float emulation, so Cortex-M0/M0+ pays no penalty for `Linear` or easing transitions, and every transition style is practical on any target.
 
-### Flash Footprint
+### Memory
 
-Measured with [binary-analyzer](tools/binary-analyzer/README.md) against a minimal reference binary (`opt-level = "z"`, LTO):
+A sequence built at compile time is a `static` in flash, and a sequencer that plays it holds only a reference. A sequence built at run time is owned by its sequencer, which reserves RAM for the largest one it can hold. The [sizeof-calculator](tools/sizeof-calculator/README.md) estimates that RAM for a given capacity and LED type, on your host machine.
+
+Flash used by the library, measured with [binary-analyzer](tools/binary-analyzer/README.md) against a minimal reference binary (`opt-level = "z"`, LTO):
 
 | Target | Flash |
 |--------|-------|
 | `thumbv6m-none-eabi` (Cortex-M0/M0+, no FPU) | 2948 B |
 | `thumbv7em-none-eabihf` (Cortex-M4F/M7, FPU) | 2448 B |
 
-The reference binary drives a finite sequence built at run time and an endless one built at compile time through every API method, with the clock reading hidden from the optimizer. Neither target links a soft-float routine or a 64-bit divide. Full report in [binary_report.md](reports/binary_report.md).
+The reference binary drives a finite sequence built at run time and an endless one built at compile time through every API method, with the clock reading hidden from the optimizer. Neither target links a soft-float routine or a 64-bit divide. Full report, with a per-symbol breakdown, in [binary_report.md](reports/binary_report.md).
 
 ### Timing
 
