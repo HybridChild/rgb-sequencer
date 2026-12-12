@@ -4,13 +4,7 @@
 use cortex_m::delay::Delay;
 use panic_halt as _;
 use rp_pico::entry;
-use rp_pico::hal::{
-    Clock, Sio, Timer,
-    clocks::init_clocks_and_plls,
-    pac,
-    pwm::{A, B, Channel, FreeRunning, Pwm1, Pwm2, Slice},
-    watchdog::Watchdog,
-};
+use rp_pico::hal::{Clock, Sio, Timer, clocks::init_clocks_and_plls, pac, watchdog::Watchdog};
 use rtt_target::{rprintln, rtt_init_print};
 
 use rp_pico_examples::rgb_led::PwmRgbLed;
@@ -19,20 +13,14 @@ use rgb_sequencer::{Rgb, RgbSequenceBuf, RgbSequencer, ServiceTiming, WHITE};
 
 pub const FRAME_RATE_MS: u32 = 16;
 
-/// Type alias for the RGB LED using PWM channels
-pub type Led = PwmRgbLed<
-    Channel<Slice<Pwm1, FreeRunning>, A>,
-    Channel<Slice<Pwm1, FreeRunning>, B>,
-    Channel<Slice<Pwm2, FreeRunning>, A>,
->;
-
 /// Sine-based breathing effect function
 fn breathing_sine_wave(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     // Breathing cycle period in milliseconds (4 seconds total)
-    const PERIOD_MS: u64 = 4000;
+    const PERIOD_MS: u32 = 4000;
 
-    // Calculate position within the current breathing cycle (0.0 to 1.0)
-    let time_in_cycle = (elapsed_ms % PERIOD_MS) as f32 / PERIOD_MS as f32;
+    // Position within the current breathing cycle (0.0 to 1.0). Narrowed to u32 first,
+    // since a u64 remainder links a 64-bit divide; the breath skips once every 49.7 days.
+    let time_in_cycle = (elapsed_ms as u32 % PERIOD_MS) as f32 / PERIOD_MS as f32;
 
     // Convert to angle in radians (0 to 2π)
     let angle = time_in_cycle * 2.0 * core::f32::consts::PI;

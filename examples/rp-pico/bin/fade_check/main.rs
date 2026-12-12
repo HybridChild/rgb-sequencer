@@ -16,13 +16,7 @@
 use cortex_m::delay::Delay;
 use panic_halt as _;
 use rp_pico::entry;
-use rp_pico::hal::{
-    Clock, Sio, Timer,
-    clocks::init_clocks_and_plls,
-    pac,
-    pwm::{A, B, Channel, FreeRunning, Pwm1, Pwm2, Slice},
-    watchdog::Watchdog,
-};
+use rp_pico::hal::{Clock, Sio, Timer, clocks::init_clocks_and_plls, pac, watchdog::Watchdog};
 use rtt_target::{rprintln, rtt_init_print};
 
 use rp_pico_examples::rgb_led::PwmRgbLed;
@@ -53,13 +47,6 @@ static FADES: RgbSequenceBuf<4> = SequenceBuilder::new()
     .step(BLACK, FADE_MS, TransitionStyle::Linear)
     .loop_count(LoopCount::Infinite)
     .build_const();
-
-/// Type alias for the RGB LED using PWM channels
-pub type Led = PwmRgbLed<
-    Channel<Slice<Pwm1, FreeRunning>, A>,
-    Channel<Slice<Pwm1, FreeRunning>, B>,
-    Channel<Slice<Pwm2, FreeRunning>, A>,
->;
 
 /// Largest per-channel movement between two colors.
 fn channel_step(from: Rgb, to: Rgb) -> u16 {
