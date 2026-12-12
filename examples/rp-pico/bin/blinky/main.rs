@@ -4,13 +4,7 @@
 use cortex_m::delay::Delay;
 use panic_halt as _;
 use rp_pico::entry;
-use rp_pico::hal::{
-    Clock, Sio, Timer,
-    clocks::init_clocks_and_plls,
-    pac,
-    pwm::{A, B, Channel, FreeRunning, Pwm1, Pwm2, Slice},
-    watchdog::Watchdog,
-};
+use rp_pico::hal::{Clock, Sio, Timer, clocks::init_clocks_and_plls, pac, watchdog::Watchdog};
 use rtt_target::{rprintln, rtt_init_print};
 
 use rp_pico_examples::rgb_led::PwmRgbLed;
@@ -22,13 +16,6 @@ use rgb_sequencer::{
 };
 
 pub const FRAME_RATE_MS: u32 = 16;
-
-/// Type alias for the RGB LED using PWM channels
-pub type Led1 = PwmRgbLed<
-    Channel<Slice<Pwm1, FreeRunning>, A>,
-    Channel<Slice<Pwm1, FreeRunning>, B>,
-    Channel<Slice<Pwm2, FreeRunning>, A>,
->;
 
 /// Flashes yellow, cyan and purple, each fading out over a second. Built at compile time,
 /// so it sits in flash and the sequencer only borrows it.

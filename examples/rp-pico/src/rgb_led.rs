@@ -46,10 +46,10 @@ where
     /// Convert a 0..=65535 channel value to a PWM duty cycle.
     /// Handles common anode inversion automatically.
     ///
-    /// Integer math only: the product fits a u32 for any max_duty, so this
-    /// costs a multiply and a divide rather than pulling in soft-float.
+    /// A multiply and a shift: scaling by `max_duty + 1` over 65536 maps 0 to 0 and
+    /// 65535 to `max_duty` exactly, and the product fits a u32 for any `max_duty`.
     fn channel_to_duty(&self, value: u16) -> u16 {
-        let duty = (value as u32 * self.max_duty as u32 / 65535) as u16;
+        let duty = ((value as u32 * (self.max_duty as u32 + 1)) >> 16) as u16;
 
         if self.common_anode {
             self.max_duty - duty
