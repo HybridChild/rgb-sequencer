@@ -6,7 +6,7 @@ use cortex_m_rt::entry;
 use panic_halt as _;
 use rgb_sequencer::{
     BLACK, BLUE, GREEN, LoopCount, RED, RgbSequenceBuf, RgbSequencer, SequenceBuilder,
-    TransitionStyle, WHITE,
+    SequencerAction, TransitionStyle, WHITE,
 };
 
 /// Clock reading in milliseconds, opaque to the optimizer so LTO cannot fold evaluation away.
@@ -67,15 +67,22 @@ fn test_sequence() {
         sequencer.load_owned(seq);
         let _ = sequencer.start(now());
 
-        // Service, keeping the returned color and hint so evaluation is not optimized away
-        black_box(sequencer.service(now()));
+        // A brightness the optimizer cannot see, so the scaling is kept
+        sequencer.set_brightness(black_box(32768));
+
+        // Service and peek, keeping the returned color and hint so evaluation is not
+        // optimized away. The state is hidden first, as in a main loop, so the path of
+        // every state is linked rather than only the one these calls leave it in.
+        black_box(black_box(&mut sequencer).service(now()));
+        black_box(sequencer.peek(now()));
 
         // Pause and resume
         let _ = sequencer.pause(now());
         let _ = sequencer.resume(now());
 
-        // Restart
+        // Restart and stop
         let _ = sequencer.restart(now());
+        let _ = sequencer.stop();
 
         // Query state
         let _ = sequencer.state();
@@ -90,7 +97,10 @@ fn test_sequence() {
     let mut sequencer = RgbSequencer::new();
     sequencer.load(&ENDLESS);
     let _ = sequencer.start(now());
-    black_box(sequencer.service(now()));
+    black_box(black_box(&mut sequencer).service(now()));
+
+    // A command the optimizer cannot see, so every action a command can carry is linked
+    let _ = sequencer.handle_action(black_box(SequencerAction::Pause), now());
     black_box(sequencer);
 }
 

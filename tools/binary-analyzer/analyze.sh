@@ -284,11 +284,11 @@ A 4-step finite sequence (Red → Green → Blue → White), built at run time a
 - Linear and Step transitions
 - \`start_color\` and \`landing_color\`
 - Finite loop count (3 iterations)
-- All API methods exercised: load, load_owned, start, service, pause, resume, restart, state, clear
+- All API methods exercised: load, load_owned, start, service, peek, pause, resume, restart, stop, state, clear, set_brightness
 
-A 2-step endless sequence (EaseInOut and Linear), built at compile time into a \`static\` and borrowed by a second sequencer, started and serviced, so the loop-position path is linked. The static is in \`.rodata\`, so \`.data\` stays at 0 B: the sequence costs no RAM and no start-up copy.
+A 2-step endless sequence (EaseInOut and Linear), built at compile time into a \`static\` and borrowed by a second sequencer, started and serviced, so the loop-position path is linked, and then sent an action through \`handle_action\`. The static is in \`.rodata\`, so \`.data\` stays at 0 B: the sequence costs no RAM and no start-up copy.
 
-There is no LED: the color and hint each \`service()\` call returns go to \`core::hint::black_box\`, so the optimizer cannot discard the evaluation. The clock reading is a \`u64\` of milliseconds returned through \`core::hint::black_box\`, so the optimizer cannot evaluate the sequences at compile time.
+There is no LED: the color and hint each \`service()\` call returns go to \`core::hint::black_box\`, so the optimizer cannot discard the evaluation. The clock reading is a \`u64\` of milliseconds returned through \`core::hint::black_box\`, so the optimizer cannot evaluate the sequences at compile time. The brightness and the action pass through it too, so the scaling and every action are linked, and so does each sequencer before \`service()\`, as in a main loop, so the path of every state is linked rather than only the one the calls before it leave.
 
 ### Binary Sections
 

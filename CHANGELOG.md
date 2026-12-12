@@ -16,10 +16,10 @@ Flash against 0.3.0, measured with `tools/binary-analyzer` and rustc 1.100.0:
 
 | Target | 0.3.0, `u32` ms clock | 0.3.0, `u64` ms clock | Now |
 |--------|-----------------------|-----------------------|-----|
-| `thumbv6m-none-eabi` (Cortex-M0/M0+) | 3720 B | 5000 B | **2888 B** |
-| `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 3212 B | 4460 B | **2376 B** |
+| `thumbv6m-none-eabi` (Cortex-M0/M0+) | 4560 B | 6120 B | **3528 B** |
+| `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 4096 B | 5536 B | **3056 B** |
 
-The reference firmware services the same finite and endless sequences from an opaque clock reading. In 0.3.0 it built both at run time and the sequencer wrote its colors to an LED; now the endless one is a `static` and each returned color goes to `black_box`. The 0.3.0 builds on a `u64` clock linked `__aeabi_uldivmod` and `u64_div_rem`; no build links them now.
+The reference firmware makes the same calls on the same finite and endless sequences, with the clock reading, brightness, command and sequencer state hidden from the optimizer. In 0.3.0 it built both sequences at run time, the sequencer wrote each color to an LED that passed it to `black_box`, and `peek_next_timing` stood in for `peek`; now the endless one is a `static` and each returned color goes to `black_box`. The 0.3.0 builds on a `u64` clock linked `__aeabi_uldivmod` and `u64_div_rem`; no build links them now.
 
 `service()` cycles at the last step's midpoint, measured with `tools/benchmark`. The 0.3.0 numbers used a `u64` microsecond clock, as the rp-pico example did, and rustc 1.97.1; the current ones rustc 1.100.0:
 
