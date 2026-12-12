@@ -9,14 +9,14 @@ A lightweight Rust library for animating individual RGB LEDs in embedded systems
 
 ## Overview
 
-**rgb-sequencer** provides a framework for creating and executing RGB LED animations on resource-constrained embedded devices. Define high-level sequences and let the library handle timing, interpolation, and LED updates.
+**rgb-sequencer** provides a framework for creating and executing RGB LED animations on resource-constrained embedded devices. Define high-level sequences and let the library work out the color at every moment, with interpolation and timing hints. Your code writes the color to the LED.
 
 **Key features:**
 - **Smooth color transitions** - Linear interpolation and quadratic easing
 - **Cortex-M0 friendly** - No floating point: all color math is fixed-point integer arithmetic
 - **Flash or RAM** - Build sequences at compile time into flash, or at run time into RAM
 - **Compile-time validation** - A broken static sequence fails to compile.
-- **Platform independent** - Hardware is abstracted through the `RgbLed` trait
+- **Platform independent** - The library returns the color and your code writes the LED, in whatever format and over whatever bus it uses
 - **No unnecessary polling** - Service hints allow efficient wake schedules
 - **Brightness control** - Global brightness adjustment without recreating sequences
 - **Pause/resume** - Playback continues exactly where it paused
@@ -34,16 +34,16 @@ rgb-sequencer = "0.3"
 ### Minimal Example
 ```rust
 use rgb_sequencer::{
-    Rgb, RgbLed, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming,
+    Rgb, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming,
     TransitionStyle, LoopCount, WHITE, BLACK
 };
 
-// 1. Implement the RgbLed trait for your hardware
+// 1. Write a color to your hardware
 struct MyLed {
     // Your GPIO pins, PWM channels, etc.
 }
 
-impl RgbLed for MyLed {
+impl MyLed {
     fn set_color(&mut self, color: Rgb) {
         // Channels are 0..=65535. Scale to your hardware's format:
         //   PWM:    (color.r as u32 * max_duty as u32 / 65535) as u16
@@ -62,14 +62,18 @@ static BLINK: RgbSequenceBuf<2> = SequenceBuilder::new()
 
 // 3. Create sequencer and start. It borrows the static sequence. The sequencer
 //    reads no clock: pass it the time as a u64 count of milliseconds, here millis().
-let led = MyLed { /* ... */ };
-let mut sequencer = RgbSequencer::new(led);
+let mut led = MyLed { /* ... */ };
+let mut sequencer = RgbSequencer::new();
 
 sequencer.load_and_start(&BLINK, millis()).unwrap();
 
-// 4. Service in your main loop and use timing hint for optimal sleep duration
+// 4. Service in your main loop, write the color it returns, and use the timing
+//    hint for optimal sleep duration
 loop {
-    match sequencer.service(millis()).unwrap() {
+    let (color, timing) = sequencer.service(millis());
+    led.set_color(color);
+
+    match timing {
         ServiceTiming::Continuous => {
             // Color is changing - sleep for desired frame rate
             sleep_ms(16);  // ~60 FPS
@@ -78,8 +82,8 @@ loop {
             // Color is holding - sleep until it next changes
             sleep_ms(ms.get());
         }
-        ServiceTiming::Complete => {
-            // Sequence finished
+        ServiceTiming::Forever => {
+            // Nothing changes until a control call
             break;
         }
     }
@@ -116,23 +120,23 @@ All color math — progress, easing, interpolation, and brightness — is fixed-
 
 ### Memory
 
-A sequence built at compile time is a `static` in flash, and a sequencer that plays it holds only a reference. A sequence built at run time is owned by its sequencer, which reserves RAM for the largest one it can hold. Sizes on a 32-bit target (thumbv6m) with a three-byte LED:
+A sequence built at compile time is a `static` in flash, and a sequencer that plays it holds only a reference. A sequence built at run time is owned by its sequencer, which reserves RAM for the largest one it can hold. Sizes on a 32-bit target (thumbv6m):
 
 | Type | Size |
 |------|------|
 | `RgbSequenceBuf<N>` | 40 B + 12 B per step |
-| `RgbSequencer<L>`, borrows only | 40 B |
-| `RgbSequencer<L, RgbSequenceBuf<4>>` | 120 B |
-| `RgbSequencer<L, RgbSequenceBuf<8>>` | 168 B |
+| `RgbSequencer`, borrows only | 32 B |
+| `RgbSequencer<RgbSequenceBuf<4>>` | 112 B |
+| `RgbSequencer<RgbSequenceBuf<8>>` | 160 B |
 
-The [sizeof-calculator](tools/sizeof-calculator/README.md) estimates them for other capacities and LED types, on your host machine.
+The [sizeof-calculator](tools/sizeof-calculator/README.md) estimates them for other capacities, on your host machine.
 
 Flash used by the library, measured with [binary-analyzer](tools/binary-analyzer/README.md) against a minimal reference binary (`opt-level = "z"`, LTO):
 
 | Target | Flash |
 |--------|-------|
-| `thumbv6m-none-eabi` (Cortex-M0/M0+, no FPU) | 2948 B |
-| `thumbv7em-none-eabihf` (Cortex-M4F/M7, FPU) | 2448 B |
+| `thumbv6m-none-eabi` (Cortex-M0/M0+, no FPU) | 2888 B |
+| `thumbv7em-none-eabihf` (Cortex-M4F/M7, FPU) | 2376 B |
 
 The reference binary drives a finite sequence built at run time and an endless one built at compile time through every API method, with the clock reading hidden from the optimizer. Neither target links a soft-float routine or a 64-bit divide. Full report, with a per-symbol breakdown, in [binary_report.md](reports/binary_report.md).
 
@@ -142,15 +146,15 @@ CPU cycles per `service()` call, measured with the [benchmark tool](tools/benchm
 
 | Transition | M0+ N=4 | M0+ N=32 | M33F N=4 | M33F N=32 |
 |------------|--------:|---------:|---------:|----------:|
-| Step       |     582 |      899 |      350 |       538 |
-| Linear     |     725 |     1035 |      406 |       590 |
-| EaseIn     |     725 |     1040 |      408 |       600 |
-| EaseOut    |     731 |     1046 |      414 |       606 |
-| EaseInOut  |     736 |     1051 |      420 |       606 |
+| Step       |     557 |      872 |      333 |       524 |
+| Linear     |     699 |     1010 |      390 |       582 |
+| EaseIn     |     704 |     1015 |      400 |       588 |
+| EaseOut    |     708 |     1019 |      399 |       590 |
+| EaseInOut  |     713 |     1024 |      402 |       594 |
 
 RP2040 (Cortex-M0+, 125 MHz) and RP2350 (Cortex-M33F, 150 MHz). Full results in [rp2040_benchmarks.md](reports/rp2040_benchmarks.md) and [rp2350_benchmarks.md](reports/rp2350_benchmarks.md).
 
-Choose a transition style for how it looks, not what it costs: interpolating adds about 140 cycles over `Step` on the M0+ and about 55 on the M33F, and the four interpolating curves are within about 20 cycles of each other. Choose the number of steps for the animation, not for speed: each step costs the search about 11 cycles on the M0+ and 7 on the M33F, so `N=32` costs about 1.5× `N=4`, and unused capacity costs nothing.
+Choose a transition style for how it looks, not what it costs: interpolating adds about 140 cycles over `Step` on the M0+ and about 55 on the M33F, and the four interpolating curves are within about 15 cycles of each other. Choose the number of steps for the animation, not for speed: each step costs the search about 11 cycles on the M0+ and 7 on the M33F, so `N=32` costs about 1.5× `N=4`, and unused capacity costs nothing.
 
 ## License
 

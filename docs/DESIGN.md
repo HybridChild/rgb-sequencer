@@ -19,7 +19,7 @@ The animation mechanism comes first and in detail, because almost every other de
   - [Time](#time)
   - [The sequencer](#the-sequencer)
   - [Service timing](#service-timing)
-  - [Hardware abstraction](#hardware-abstraction)
+  - [Output](#output)
   - [Several LEDs and commands](#several-leds-and-commands)
   - [Color](#color)
   - [Arithmetic](#arithmetic)
@@ -30,9 +30,9 @@ The animation mechanism comes first and in detail, because almost every other de
 
 ### What this is
 
-You describe an animation once, as a list of colors and durations or as a function of time. The library works out what color the LED should show at any moment, writes it through your `RgbLed` implementation, and tells you when to come back.
+You describe an animation once, as a list of colors and durations or as a function of time. The library works out what color the LED should show at any moment and returns it, with when to come back. Your code writes the color to the LED.
 
-The library never reads a clock, never allocates, and touches hardware only through that one trait. Every call that depends on time is handed the time as a number. A host test passes whatever numbers it likes and a firmware passes a hardware timer's reading, and the library cannot tell the two apart.
+The library never reads a clock, never allocates, and never touches hardware. Every call that depends on time is handed the time as a number, and the color comes back as a number. A host test passes whatever numbers it likes and reads the colors, a firmware passes a hardware timer's reading and writes the colors to its LED, and the library cannot tell the two apart.
 
 ### The core idea
 
@@ -118,7 +118,7 @@ A sequence with no length at all, in which every step is a zero-duration `Step` 
 
 A step table describes waypoints. Anything computed, such as a sine breathe, a candle flicker or a procedural pattern, is a pair of functions instead. One maps a base color and elapsed time to a color, and the other maps elapsed time to a timing hint. This is the one place to plug in behavior of your own.
 
-Both kinds are asked the same question in the same shape: what color at this elapsed time, and when to ask again. So the sequencer cannot tell them apart. A function-based sequence gets drift-free lookup, pause and resume, brightness and write suppression without doing anything, and its timing function can let a device sleep exactly as a step table does. It is complete when its timing function says so.
+Both kinds are asked the same question in the same shape: what color at this elapsed time, and when to ask again. So the sequencer cannot tell them apart. A function-based sequence gets drift-free lookup, pause and resume, and brightness without doing anything, and its timing function can let a device sleep exactly as a step table does. It is complete when its timing function returns `Forever`.
 
 ### The building blocks
 
@@ -126,49 +126,47 @@ Both kinds are asked the same question in the same shape: what color at this ela
 
 **`RgbSequence`** is the description: either a list of steps with a loop count and optional start and landing colors, or a pair of functions with a base color. Given elapsed time, it returns a color and a timing hint. It holds no state and knows nothing of clocks, LEDs or brightness. `RgbSequenceBuf<N>` is the same description with room for `N` steps, which is what a builder produces and what a `static` holds.
 
-**`RgbSequencer`** is one LED's playback. It owns the LED, and borrows or owns the loaded sequence, along with the lifecycle state, the origin or paused position, a brightness and a write-suppression threshold. It turns a clock reading into elapsed time, asks the sequence, and writes the answer to the LED.
-
-**`RgbLed`** is your hardware, behind one method, `set_color`. Converting a 16-bit channel into a PWM duty, a WS2812 byte or a driver chip's register happens there.
+**`RgbSequencer`** is one LED's playback. It borrows or owns the loaded sequence, and holds the lifecycle state, the origin or paused position, and a brightness. It turns a clock reading into elapsed time, asks the sequence, and returns the answer scaled by its brightness. It holds no LED, so it is plain data.
 
 ```text
                  now                         elapsed
   your loop  ─────────►  RgbSequencer  ─────────────────►  RgbSequence
-      ▲                  state             ◄─────────────────  color, timing hint
-      │                  origin / position
-      │                  brightness, epsilon
-      │                        │
-      │                        │ Rgb
-      │                        ▼
-      │                     RgbLed  ─────►  your hardware
-      │
-      └──────  ServiceTiming
+   │     ▲               state             ◄─────────────────  color, timing hint
+   │     │               origin / position
+   │     │               brightness
+   │     │                     │
+   │     └─────────────────────┘
+   │        Rgb, ServiceTiming
+   │
+   │ Rgb, converted
+   ▼
+  your hardware
 ```
 
-Nothing in the picture holds a clock. The time enters as `now` with each call, and leaves as a hint saying when the next call is worth making.
+Nothing in the picture holds a clock or an LED. The time enters as `now` with each call, and the color leaves with a hint saying when the next call is worth making. Your loop converts the color into what the hardware takes, such as a PWM duty, a WS2812 byte or a driver chip's register, and writes it.
 
 ### How a service call works
 
 One call to `service(now)`, end to end. Every decision in Part 2 has its place somewhere on this path.
 
-1. **Elapsed time.** The sequencer must be running, and refuses the call otherwise. Elapsed time is `now − origin`.
-2. **Completion and loop position.** A finite step sequence whose elapsed time has reached `loop × count` is complete, and so is a sequence with no length once any time has passed: its color is the landing color or its last step's, its hint says complete, and the call goes on at step 6. Otherwise the position is elapsed time folded into the loop, and the sequence is on its first loop while elapsed time is less than one loop. A function-based sequence skips steps 2 to 5 and calls its two functions with the elapsed time instead.
+1. **State.** A running sequencer's elapsed time is `now − origin`. A paused or complete one looks up the position it stores instead, whatever `now` is, and its hint is `Forever` whatever the lookup says, because the position does not move. An idle or loaded one has nothing to show: its color is black, its hint `Forever`, and the call goes on at step 6.
+2. **Completion and loop position.** A finite step sequence whose elapsed time has reached `loop × count` is complete, and so is a sequence with no length once any time has passed: its color is the landing color or its last step's, its hint is `Forever`, and the call goes on at step 6. Otherwise the position is elapsed time folded into the loop, and the sequence is on its first loop while elapsed time is less than one loop. A function-based sequence skips steps 2 to 5 and calls its two functions with the elapsed time instead.
 3. **Step search.** The steps are walked in order, adding up their durations, until one ends after the position. That is the active step, and the position minus the step's start is the time into it.
 4. **Color.** A `Step` shows its own color. A fade computes its progress, eases it, and interpolates each channel from the previous color: the preceding step's, or for step 0 the last step's, or the start color if this is the first loop and the sequence has one.
 5. **Timing hint.** A `Step` reports the time left until it ends. A fade reports that the color is changing continuously.
 6. **Brightness.** The color is scaled by the sequencer's brightness, unless brightness is full.
-7. **Write suppression.** If any channel differs from the last color written by at least the sequencer's epsilon, the color is written to the LED. Otherwise the LED is left alone.
-8. **Return.** A hint saying complete moves the sequencer to `Complete`. The hint is returned to the caller.
+7. **Return.** The color and the hint go back to the caller. A running sequencer whose hint is `Forever` has finished: it moves to `Complete`, and keeps the elapsed time as its position.
 
-Steps 2 to 5 are Part 1's lookup. They are a pure function of elapsed time, and `peek_next_timing(now)` runs the same lookup without steps 6 to 8.
+Steps 2 to 5 are Part 1's lookup. They are a pure function of elapsed time. `peek(now)` runs the same path without the move to `Complete`, so it returns what `service(now)` would and changes nothing.
 
 ### Non-goals
 
 - **Strips.** Addressable strips are strip-sequencer's job. A sequencer here drives one LED.
-- **Gamma and color-space conversion.** Colors are interpolated as given, and a particular LED's transfer curve belongs in its `RgbLed`.
+- **Gamma and color-space conversion.** Colors are interpolated as given, and a particular LED's transfer curve belongs where the application writes the color.
 - **Blending between sequencers.** Each LED shows exactly one sequence.
 - **Playlists or chaining.** One sequence is loaded at a time, and what plays next is the application's decision.
 - **Per-sequencer clocks.** Every sequencer is handed the application's clock reading.
-- **Output formats beyond `to_u8`.** Channel order, bit packing and wire protocols belong to the driver.
+- **Output formats beyond `to_u8`.** Channel order, bit packing and wire protocols belong where the application writes the color, and to the driver it writes through.
 
 ## Part 2: The decisions
 
@@ -193,7 +191,7 @@ error[E0080]: evaluation panicked: zero-duration steps must use Step transition 
 
 **Every builder method is a `const fn`.** A constant sequence is then a `static`: the compiler evaluates it, it sits in flash, and no code runs at start-up to build it. It is a `static` rather than a `const` so that it is one object at one address however many sequencers load it. `?` is not available in a `const fn`, so `step()` cannot fail. A step past the capacity is counted and not stored, and `build()` checks every rule at the end, capacity first. The capacity is written once, in the destination's type, and `SequenceBuilder::new()` infers it.
 
-**A sequencer borrows a `static` and owns a sequence built at run time.** `load(&'static RgbSequence)` costs the sequencer one reference. A sequence built at run time cannot be borrowed usefully: once a sequencer borrows it, the borrow checker forbids assigning to it for as long as the sequencer lives, so it could never change. The sequencer's storage type parameter says how much room it keeps to own one. `RgbSequencer<L>` keeps none, and `RgbSequencer<L, RgbSequenceBuf<4>>` can hold a sequence of up to four steps, which `load_owned()` takes by value. The default storage, `NoStorage`, is uninhabited, so a sequencer that only borrows has no slot to pay for. A capacity parameter defaulting to 0 would not do the same: its slot would still hold a sequence's header, which nearly doubles a sequencer that only borrows.
+**A sequencer borrows a `static` and owns a sequence built at run time.** `load(&'static RgbSequence)` costs the sequencer one reference. A sequence built at run time cannot be borrowed usefully: once a sequencer borrows it, the borrow checker forbids assigning to it for as long as the sequencer lives, so it could never change. The sequencer's storage type parameter says how much room it keeps to own one. `RgbSequencer` keeps none, and `RgbSequencer<RgbSequenceBuf<4>>` can hold a sequence of up to four steps, which `load_owned()` takes by value. The default storage, `NoStorage`, is uninhabited, so a sequencer that only borrows has no slot to pay for. A capacity parameter defaulting to 0 would not do the same: its slot would still hold a sequence's header, which doubles a sequencer that only borrows.
 
 Borrowed sequences are `&'static`. Whatever a shorter borrow could serve, such as a sequence built once at start-up, owning serves equally well, and the bound keeps every type in the crate free of lifetime parameters.
 
@@ -247,39 +245,55 @@ Milliseconds are the resolution because nothing in an LED animation is finer. A 
 
 ### The sequencer
 
-**Five states.** A sequencer is `Idle` with nothing loaded, then `Loaded`, `Running`, `Paused` or `Complete`. Each operation accepts the states it applies to and refuses the rest with `SequencerError::InvalidState`, which names the expected and the actual state. FEATURES.md tabulates which operation leads where.
+**Five states.** A sequencer is `Idle` with nothing loaded, then `Loaded`, `Running`, `Paused` or `Complete`. Each control call accepts the states it applies to and refuses the rest with `SequencerError::InvalidState`, which names the expected and the actual state. FEATURES.md tabulates which call leads where. `service()` refuses nothing and cannot fail, because what an LED should show has an answer in every state.
 
-strip-sequencer goes the other way on purpose, with one bit of state and no refusals. There a sequencer drives many pixels, finishing is a segment's question, and every state but "following the clock" can be derived. Here a sequencer is one LED, so its lifecycle is the LED's. `Complete` means the LED has landed, which an application wants to act on, and `service()` on a sequencer that is not running is a bug worth reporting rather than a call to absorb.
+strip-sequencer goes the other way on purpose, with one bit of state and no refusals. There a sequencer drives many pixels, finishing is a segment's question, and every state but "following the clock" can be derived. Here a sequencer is one LED, so its lifecycle is the LED's, and `Complete` means the LED has landed, which an application wants to act on.
 
-**Transitions change state, and `service()` writes the LED.** `start`, `pause`, `resume` and `restart` touch only the state, so several sequencers can be moved together and then serviced in one pass with one `now`. `stop()` and `clear()` are the exceptions and write black at once. A sequencer they leave `Loaded` or `Idle` is never serviced again, so without that write the LED would hold its last color indefinitely.
+**Control calls change state, and `service()` shows it.** `load`, `start`, `pause`, `resume`, `restart`, `stop`, `clear` and `set_brightness` touch only the state, so several sequencers can be moved together and then serviced in one pass with one `now`. What a call did shows in the color the next `service()` returns, which after `stop()` or `clear()` is black.
 
-**The state carries its time.** Internally the running state is `Running { origin: u64 }` and the paused state is `Paused { position: u64 }`, alongside `Idle`, `Loaded` and `Complete`, and `state()` reports the public `SequencerState` without the fields. This is [the origin and position](#elapsed-time-and-the-origin) of Part 1 as a Rust type. No field is stale in some states, and no time value is ever unwrapped, because a running sequencer has an origin by construction. `elapsed_ms(now)` and `current_position(now)` read the same enum, so they report a point of the timeline in exactly the two states that have one.
+**The state carries its time.** Internally the running state is `Running { origin: u64 }`, and the paused and complete states are `Paused { position: u64 }` and `Complete { position: u64 }`, alongside `Idle` and `Loaded`. `state()` reports the public `SequencerState` without the fields. This is [the origin and position](#elapsed-time-and-the-origin) of Part 1 as a Rust type. No field is stale in some states, and no time value is ever unwrapped, because a running sequencer has an origin by construction.
 
-**Write suppression.** The sequencer remembers the last color it wrote and skips the write when every channel is within `epsilon` of it. Many LEDs sit behind I2C or SPI drivers, where a write costs far more than an evaluation, and on most frames of a slow fade a 16-bit channel moves by a fraction of a visible step. The price is that the LED can rest up to `epsilon − 1` counts from the exact color. The default, 64, is a quarter of one 8-bit step. An epsilon of 0 writes on every call.
+A complete sequencer's position is the elapsed time at which `service()` found the sequence finished. Every position past a step sequence's end looks up its landing color, and a function-based sequence is looked up where its timing function said it was done, so every later call returns the color the finishing call did. That position is where completion was seen, not a place on the timeline that playback can resume from. So `elapsed_ms(now)` and `current_position(now)` report a point of the timeline only while running or paused, and `None` once complete.
 
-**Brightness is per sequencer.** It is a `u16` factor where 65535 is full, applied after evaluation and before write suppression, and skipped entirely at full brightness, the common case. It belongs to the sequencer because a sequencer is one physical output, and one knob per output is how people think about dimming. The sequence stays a pure description, which sequencers at different brightness can share. A change takes effect at the next `service()`.
+**Brightness is per sequencer.** It is a `u16` factor where 65535 is full, applied after the lookup in every state, and skipped entirely at full brightness, the common case. It belongs to the sequencer because a sequencer is one physical output, and one knob per output is how people think about dimming. The sequence stays a pure description, which sequencers at different brightness can share. A change shows at the next `service()` whatever the state, so a paused or complete LED dims too.
 
 ### Service timing
 
-`ServiceTiming` is what `service()` and `peek_next_timing()` return, and what a timing function returns.
+`ServiceTiming` is the hint `service()` and `peek()` return with the color, and what a timing function returns.
 
 - **`Continuous`**: the color is changing. Call again at your frame rate. The library leaves the rate to you because it knows neither how the LED responds nor what the power budget is.
 - **`Delay(NonZeroU32)`**: the color holds for exactly this many milliseconds. A step table's delay comes from the table ([the core idea](#a-sequence-is-a-lookup-table-not-a-tape)), so it is exact. Waking early costs a call that changes nothing. Waking late shows the next color late, but correctly.
-- **`Complete`**: nothing will change again, and the sequencer is `Complete`.
+- **`Forever`**: nothing changes until a control call. An idle, loaded, paused or complete sequencer reports it, and so does a sequence that has finished. A timing function returns it when its sequence is done.
+
+The hint only says when to call again, as strip-sequencer's `Hold::Forever` does. Completion is a state, read with `state()`: a paused sequencer reports `Forever` too, and has not finished.
 
 The variants are ordered by urgency, so the hint for several LEDs is the `min` of theirs. A timing function returns the same type, so its hint reaches the caller unchanged, with no sentinel to translate.
 
-### Hardware abstraction
+### Output
 
-`RgbLed` is a generic parameter of `RgbSequencer`, not a trait object. There is no vtable and no dynamic dispatch, so a `service()` call inlines down to the hardware write. The sequencer owns its LED, so no lifetime runs through the application, and `into_led()` and `into_parts()` hand the LED back. `into_parts()` also returns the sequence if the sequencer owns it. A borrowed one stays with whoever lent it.
+**The sequencer returns the color, and the application writes it.** `service()` decides what an LED should show, from the sequence, the state and the brightness. How and when that color reaches the hardware is the application's: the conversion into the LED's format, any gamma, which writes to skip, and how writes are batched, awaited or retried.
 
-The LED is a trait and time is not, because the two differ in kind. An LED carries driver state, such as pins, PWM channels or a bus handle, and a conversion only its own hardware knows. A clock reading is one number, which every platform can produce in one call.
+- **One type for every LED.** A sequencer's type names only its storage, so sequencers for a PWM LED, a driver chip and a WS2812 sit in one array, and a command indexes it by LED.
+- **Plain data.** A borrowing sequencer is `Copy` and its constructors are `const fn`, so it can be a `const`, sit in a `static` or be repeated in an array.
+- **Writes of any shape.** A write can be async, fail on a bus, or go out with other LEDs in one transaction. The application writes the way its driver needs, and handles a bus error where something can be done about it.
+- **The write policy sits with the write.** Only the application knows what a write costs. A PWM duty that does not change has no visible effect, while an I2C transaction costs far more than an evaluation. It can skip unchanged colors with `!=`, near-identical ones with `Rgb::approx_eq`, or neither.
+- **Tests read values.** A test compares the colors `service()` returns, with no mock LED to record them.
+
+This is the time contract in reverse. Time enters the library as a number and the color leaves it as a number, so the library touches neither a clock nor a pin.
+
+**Never let the sequencer own the LED.** A trait for the LED, held by the sequencer, looks like the natural abstraction, and it is a trap.
+
+- Every LED type makes a different sequencer type, so sequencers for different LEDs share an array only through an enum written to unify them.
+- A method that returns nothing cannot be awaited and cannot report a bus error, so an async or fallible driver has no honest way to implement it.
+- One write per sequencer per call cannot put several LEDs into one bus transaction.
+- The sequencer has to decide which writes to skip without knowing what a write costs, and a threshold that skips small changes leaves the LED short of the exact color.
+- A sequencer holding pins or a bus handle is not plain data. It cannot be a `const` or `Copy`, and the LED has to be handed back before other code can drive it.
 
 ### Several LEDs and commands
 
-Read the clock once per frame, service every sequencer with that reading, and fold their hints with `min`. That is how [exact sync](#a-sequence-is-a-lookup-table-not-a-tape) is used in practice.
+Read the clock once per frame, service every sequencer with that reading, write each color to its LED, and fold the hints with `min`. That is how [exact sync](#a-sequence-is-a-lookup-table-not-a-tape) is used in practice.
 
-`SequencerAction` is a sequencer's control methods as a value, and `SequencerCommand` pairs an action with an LED identifier of the application's choosing. A command can then travel through a channel from wherever the decision is made to the task that owns the sequencers. `handle_action(action, now)` takes `now` because `Start`, `Pause`, `Resume` and `Restart` need it, and one signature for every action keeps dispatch to a single call. `Load` carries a `&'static RgbSequence`, so an action stays a few words and a channel of them stays small. `LoadOwned` carries a sequence by value, for a sequencer that owns one. It takes the action's storage type, which defaults to `NoStorage`, so it exists only where an application asks for it, and then every action is as large as that sequence.
+`SequencerAction` is a sequencer's control methods as a value, and `SequencerCommand` pairs an action with an LED identifier of the application's choosing. A command can then travel through a channel from wherever the decision is made to the task that owns the sequencers. `handle_action(action, now)` takes `now` because `Start`, `Pause`, `Resume` and `Restart` need it, and one signature for every action keeps dispatch to a single call. Like any control call it changes only state, and the next `service()` shows the result, so the task services right after handling a command rather than at its next frame. `Load` carries a `&'static RgbSequence`, so an action stays a few words and a channel of them stays small. `LoadOwned` carries a sequence by value, for a sequencer that owns one. It takes the action's storage type, which defaults to `NoStorage`, so it exists only where an application asks for it, and then every action is as large as that sequence.
 
 ### Color
 
@@ -290,7 +304,7 @@ Read the clock once per frame, service every sequencer with that reading, and fo
 
 **`to_u8` serves 8-bit drivers** such as the WS2812, keeping the high byte of each channel.
 
-**Interpolation works on the channel values as given.** A fade moves each channel linearly between the stored values, which an LED reads as gamma-encoded. A fade in linear light would look more even, since a red-to-green fade here dips at its midpoint, but it would cost a linearize and a re-encode per channel per frame, and it would build one transfer curve into every LED. **Never add gamma conversion to the library.** An LED whose curve needs correcting corrects it in its `RgbLed`.
+**Interpolation works on the channel values as given.** A fade moves each channel linearly between the stored values, which an LED reads as gamma-encoded. A fade in linear light would look more even, since a red-to-green fade here dips at its midpoint, but it would cost a linearize and a re-encode per channel per frame, and it would build one transfer curve into every LED. **Never add gamma conversion to the library.** An LED whose curve needs correcting is corrected where the application writes its color.
 
 ### Arithmetic
 
@@ -307,14 +321,14 @@ The primitives that keep to these rules, and the reason behind each, are in `src
 - **Black-box tests only.** Tests live in `tests/` and use the public API, and `src/` holds no `#[cfg(test)]`.
 - **Private arithmetic is reached through the public API.** Easing is driven through one black-to-white step of 32768 ms, so the red channel reads back the eased Q0.15 progress at every millisecond, at finer resolution than the value checked. The loop remainder is driven through an endless sequence evaluated at elapsed times around 2^32, 2^40 and `u64::MAX`, against a host-side `%`.
 - **Debug overflow checks are a sanitiser.** Tests run in debug, so every intermediate a test reaches is checked for overflow, and a non-wrapping operation on a clock value fails a test rather than shipping.
-- **The footprint check.** `tools/binary-analyzer` builds a minimal firmware for `thumbv6m-none-eabi` and `thumbv7em-none-eabihf` that services a finite sequence built at run time and an endless `static` from an opaque clock, so the optimizer cannot fold evaluation away. It fails if the binary links a 64-bit division helper or any soft-float helper.
-- **Benchmarks.** `tools/benchmark` counts `service()` cycles on RP2040 (Cortex-M0+) and RP2350 (Cortex-M33F) with elapsed time at the last step's midpoint, the worst case for the step search.
+- **The footprint check.** `tools/binary-analyzer` builds a minimal firmware for `thumbv6m-none-eabi` and `thumbv7em-none-eabihf` that services a finite sequence built at run time and an endless `static` from an opaque clock, and passes each returned color and hint through `black_box`, so the optimizer cannot fold evaluation away. It fails if the binary links a 64-bit division helper or any soft-float helper.
+- **Benchmarks.** `tools/benchmark` counts `service()` cycles on RP2040 (Cortex-M0+) and RP2350 (Cortex-M33F) with elapsed time at the last step's midpoint, the worst case for the step search, and passes the returned color and hint through `black_box`.
 
 ### Relationship to strip-sequencer
 
 The two crates are siblings, not layers. strip-sequencer brings the strip mechanism of StripSequencer, a C++ library, to Rust, and this crate drives single LEDs.
 
-They share the ecosystem shape: `no_std`, no `unsafe`, `defmt` behind a feature, tests in `tests/`, and MIT OR Apache-2.0. They also share the time contract: a `u64` millisecond `now` passed into every call, `u32` durations, wrapping clock arithmetic and the long-division loop position. And they share the shape of a sequence: one struct in two forms (`RgbSequenceBuf<N>` and `RgbSequence` here, `SequenceBuf<N>` and `Sequence` there), a `const fn` builder, and a sequencer that borrows `&'static` sequences or owns one in storage named by a type parameter that defaults to `NoStorage`.
+They share the ecosystem shape: `no_std`, no `unsafe`, `defmt` behind a feature, tests in `tests/`, and MIT OR Apache-2.0. They also share the time contract: a `u64` millisecond `now` passed into every call, `u32` durations, wrapping clock arithmetic and the long-division loop position. And they share the shape of a sequence: one struct in two forms (`RgbSequenceBuf<N>` and `RgbSequence` here, `SequenceBuf<N>` and `Sequence` there), a `const fn` builder, and a sequencer that borrows `&'static` sequences or owns one in storage named by a type parameter that defaults to `NoStorage`. Neither touches hardware: a strip renders into a pixel buffer the application owns, and a sequencer here returns its color.
 
 They differ on purpose:
 
