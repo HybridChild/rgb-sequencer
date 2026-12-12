@@ -1,6 +1,5 @@
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::channel::Channel;
-use embassy_sync::signal::Signal;
 use rgb_sequencer::{SequencerCommand, TransitionStyle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, defmt::Format)]
@@ -23,7 +22,7 @@ impl TransitionMode {
         }
     }
 
-    pub fn to_transition_style(&self) -> TransitionStyle {
+    pub fn to_transition_style(self) -> TransitionStyle {
         match self {
             TransitionMode::Step => TransitionStyle::Step,
             TransitionMode::Linear => TransitionStyle::Linear,
@@ -45,8 +44,6 @@ impl TransitionMode {
 }
 
 pub type LedId = ();
-
-pub static BUTTON_SIGNAL: Signal<ThreadModeRawMutex, ()> = Signal::new();
 
 pub static RGB_COMMAND_CHANNEL: Channel<ThreadModeRawMutex, SequencerCommand<LedId>, 2> =
     Channel::new();

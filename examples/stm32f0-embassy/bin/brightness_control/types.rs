@@ -1,6 +1,5 @@
 use embassy_sync::blocking_mutex::raw::ThreadModeRawMutex;
 use embassy_sync::channel::Channel;
-use embassy_sync::signal::Signal;
 use rgb_sequencer::SequencerCommand;
 
 /// Brightness levels that can be selected
@@ -52,9 +51,6 @@ impl BrightnessLevel {
         }
     }
 }
-
-/// Signal from button_task to app_logic_task when button is pressed
-pub static BUTTON_SIGNAL: Signal<ThreadModeRawMutex, ()> = Signal::new();
 
 /// Channel for sending commands from app_logic_task to rgb_task
 /// Uses () as LED ID for single-LED scenario
