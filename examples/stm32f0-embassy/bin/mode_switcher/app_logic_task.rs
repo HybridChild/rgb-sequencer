@@ -4,8 +4,10 @@ use rgb_sequencer::{
     SequencerAction, SequencerCommand, ServiceTiming, TransitionStyle, WHITE,
 };
 
-use crate::blink_task::BLINK_COUNT_SIGNAL;
-use crate::types::{BUTTON_SIGNAL, Mode, RGB_COMMAND_CHANNEL};
+use stm32f0_embassy::blink::BLINK_COUNT_SIGNAL;
+use stm32f0_embassy::button::BUTTON_SIGNAL;
+
+use crate::types::{Mode, RGB_COMMAND_CHANNEL};
 
 /// Sine-based breathing effect function
 ///
@@ -21,10 +23,11 @@ use crate::types::{BUTTON_SIGNAL, Mode, RGB_COMMAND_CHANNEL};
 /// The color with modulated brightness based on sine wave position
 fn breathing_sine_wave(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     // Breathing cycle period in milliseconds (4 seconds total)
-    const PERIOD_MS: u64 = 4000;
+    const PERIOD_MS: u32 = 4000;
 
-    // Calculate position within the current breathing cycle (0.0 to 1.0)
-    let time_in_cycle = (elapsed_ms % PERIOD_MS) as f32 / PERIOD_MS as f32;
+    // Position within the current breathing cycle (0.0 to 1.0). Narrowed to u32 first,
+    // since a u64 remainder links a 64-bit divide; the breath skips once every 49.7 days.
+    let time_in_cycle = (elapsed_ms as u32 % PERIOD_MS) as f32 / PERIOD_MS as f32;
 
     // Convert to angle in radians (0 to 2π)
     let angle = time_in_cycle * 2.0 * core::f32::consts::PI;
@@ -91,21 +94,27 @@ static POLICE: RgbSequenceBuf<8> = SequenceBuilder::new()
 /// # Returns
 /// The color with modulated brightness and temperature to simulate flame flicker
 fn flame_flicker(base_color: Rgb, elapsed_ms: u64) -> Rgb {
+    // Restart the time base every hour: an f32 holds whole milliseconds only up to 2^24
+    // (4.7 hours). An hour is a whole number of cycles of every wave below, so the
+    // restart is seamless. Narrowing to u32 first avoids a 64-bit divide, and its wrap
+    // every 49.7 days is lost in the flicker.
+    let t = (elapsed_ms as u32 % 3_600_000) as f32;
+
     // Use multiple sine waves at different frequencies to create pseudo-random flicker
     // Main flicker: fast, irregular brightness changes (~4 Hz)
-    let fast_angle = (elapsed_ms as f32 * 0.004) * 2.0 * core::f32::consts::PI; // ~4 Hz
+    let fast_angle = (t * 0.004) * 2.0 * core::f32::consts::PI; // ~4 Hz
     let fast_flicker = libm::sinf(fast_angle);
 
     // Medium flicker: adds complexity (~1.5 Hz)
-    let med_angle = (elapsed_ms as f32 * 0.0015) * 2.0 * core::f32::consts::PI; // ~1.5 Hz
+    let med_angle = (t * 0.0015) * 2.0 * core::f32::consts::PI; // ~1.5 Hz
     let med_flicker = libm::sinf(med_angle);
 
     // Slow wave: gentle overall brightness variation (~0.7 Hz)
-    let slow_angle = (elapsed_ms as f32 * 0.0007) * 2.0 * core::f32::consts::PI; // ~0.7 Hz
+    let slow_angle = (t * 0.0007) * 2.0 * core::f32::consts::PI; // ~0.7 Hz
     let slow_wave = libm::sinf(slow_angle);
 
     // Color temperature variation (flame shifts between deep orange and bright yellow)
-    let color_angle = (elapsed_ms as f32 * 0.001) * 2.0 * core::f32::consts::PI; // ~1 Hz
+    let color_angle = (t * 0.001) * 2.0 * core::f32::consts::PI; // ~1 Hz
     let color_shift = libm::sinf(color_angle);
 
     // Combine flickers with different weights
@@ -149,8 +158,6 @@ static FLAME: RgbSequenceBuf<0> = RgbSequenceBuf::from_function(
 );
 
 /// Get the sequence for a given mode
-///
-/// The sequences are statics, so a command carries only a reference to one.
 fn get_sequence_for_mode(mode: Mode) -> &'static RgbSequence {
     match mode {
         Mode::Rainbow => &RAINBOW,
@@ -174,23 +181,27 @@ fn get_blink_count(mode: Mode) -> u8 {
     }
 }
 
+/// Load a mode's sequence on the LED and start it
+///
+/// The sequences are statics, so each command carries only a reference.
+async fn play(sequence: &'static RgbSequence) {
+    // Unit LED ID, since there is only one LED
+    RGB_COMMAND_CHANNEL
+        .send(SequencerCommand::new((), SequencerAction::Load(sequence)))
+        .await;
+    RGB_COMMAND_CHANNEL
+        .send(SequencerCommand::new((), SequencerAction::Start))
+        .await;
+}
+
 #[embassy_executor::task]
 pub async fn app_logic_task() {
     info!("Starting app logic task...");
 
     let mut current_mode = Mode::Rainbow;
 
-    // Load initial sequence using library's SequencerCommand
-    info!("Loading initial mode: {:?}", current_mode);
-    let initial_sequence = get_sequence_for_mode(current_mode);
-    RGB_COMMAND_CHANNEL
-        .send(SequencerCommand::new(
-            (), // Unit LED ID since we only have one LED
-            SequencerAction::Load(initial_sequence),
-        ))
-        .await;
-
-    // Set initial blink pattern
+    info!("Initial mode: {:?}", current_mode);
+    play(get_sequence_for_mode(current_mode)).await;
     BLINK_COUNT_SIGNAL.signal(get_blink_count(current_mode));
 
     loop {
@@ -202,18 +213,7 @@ pub async fn app_logic_task() {
         current_mode = current_mode.next();
         info!("New mode: {:?}", current_mode);
 
-        // Update blink pattern
         BLINK_COUNT_SIGNAL.signal(get_blink_count(current_mode));
-
-        // Send the new sequence using library's SequencerCommand
-        let new_sequence = get_sequence_for_mode(current_mode);
-        RGB_COMMAND_CHANNEL
-            .send(SequencerCommand::new(
-                (),
-                SequencerAction::Load(new_sequence),
-            ))
-            .await;
-
-        info!("New sequence sent to RGB task");
+        play(get_sequence_for_mode(current_mode)).await;
     }
 }

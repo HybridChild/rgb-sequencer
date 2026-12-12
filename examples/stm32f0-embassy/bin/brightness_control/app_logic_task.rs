@@ -1,8 +1,10 @@
 use defmt::info;
 use rgb_sequencer::{SequencerAction, SequencerCommand};
 
-use crate::blink_task::BLINK_COUNT_SIGNAL;
-use crate::types::{BUTTON_SIGNAL, BrightnessLevel, RGB_COMMAND_CHANNEL};
+use stm32f0_embassy::blink::BLINK_COUNT_SIGNAL;
+use stm32f0_embassy::button::BUTTON_SIGNAL;
+
+use crate::types::{BrightnessLevel, RGB_COMMAND_CHANNEL};
 
 /// Get the blink count for the current brightness level
 /// - Full (100%): 0 blinks (solid ON)

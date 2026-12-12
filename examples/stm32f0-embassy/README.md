@@ -7,6 +7,8 @@ Embassy async examples for STM32F NUCLEO-F072RB board.
 - **[transition_styles](#transition_styles)** - Example demonstrating all five TransitionStyle variants (Step, Linear, EaseIn, EaseOut, EaseInOut) with visual mode indication using the onboard LED.
 - **[brightness_control](#brightness_control)** - Example demonstrating **global brightness control** with runtime adjustment. Button press cycles through brightness levels while maintaining the same rainbow sequence.
 
+The hardware the examples share is in `src/`: the PWM RGB LED driver, the debounced user button, the onboard LED's blink pattern and the clock configuration. Each example's `rgb_task` owns its sequencers and LEDs, and handles the commands its `app_logic_task` sends.
+
 ## Hardware Setup
 
 ### RGB LED Connections
@@ -38,7 +40,7 @@ The examples assume a **common anode** RGB LED (common pin connected to 3.3V).
 
 If you have a **common cathode** LED (common pin connected to GND), change the last parameter in `EmbassyPwmRgbLed::new()` to `false`:
 ```rust
-let led = EmbassyPwmRgbLed::new(pwm, max_duty, false);
+let led = EmbassyPwmRgbLed::new(pwm, false);
 ```
 
 ## Examples
@@ -76,7 +78,8 @@ Smooth rainbow animation with interactive color capture using two independent RG
 - LED 1: Continuous red → green → blue rainbow cycle
 - LED 2: Captures and displays current color from LED 1 on button press with smooth 2s transition
 - The TIM3 and TIM1 LEDs have different types and are each written by name, while their sequencers share one type and sit in an array that commands index by LED
-- The rainbow and the off sequence are `static`s sent by reference; the transition built from the captured color is sent by value
+- The rainbow is a `static` sent by reference; the transition built from the captured color is sent by value
+- LED 2 stays idle, which shows black, until the first capture
 - Pause/resume control, continuing from the paused position
 - Query-response pattern using channels and signals
 - Embassy async tasks for coordinated control

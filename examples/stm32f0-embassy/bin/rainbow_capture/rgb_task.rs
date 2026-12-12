@@ -1,104 +1,55 @@
 use defmt::info;
 use embassy_futures::select::{Either, select};
 use embassy_stm32::peripherals::{TIM1, TIM3};
-use embassy_stm32::timer::simple_pwm::SimplePwm;
 use embassy_time::{Duration, Instant, Timer};
-use rgb_sequencer::{Rgb, RgbSequenceBuf, RgbSequencer, ServiceTiming};
+use rgb_sequencer::{RgbSequenceBuf, RgbSequencer, ServiceTiming};
+use stm32f0_embassy::rgb_led::EmbassyPwmRgbLed;
 
 use crate::types::{ExtendedCommand, RGB_COMMAND_CHANNEL};
 
-// ============================================================================
-// PWM-based RGB LED implementation for Embassy
-// ============================================================================
-
-pub struct EmbassyPwmRgbLed<'d, T: embassy_stm32::timer::GeneralInstance4Channel> {
-    pwm: SimplePwm<'d, T>,
-    max_duty: u32,
-    common_anode: bool,
-}
-
-impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> EmbassyPwmRgbLed<'d, T> {
-    pub fn new(pwm: SimplePwm<'d, T>, max_duty: u32, common_anode: bool) -> Self {
-        Self {
-            pwm,
-            max_duty,
-            common_anode,
-        }
-    }
-
-    /// Convert a 0..=65535 channel value to a PWM duty cycle.
-    ///
-    /// Integer math only: the product fits a u64 for any max_duty, so this
-    /// costs a multiply and a divide rather than pulling in soft-float.
-    fn channel_to_duty(&self, value: u16) -> u32 {
-        let duty = (value as u64 * self.max_duty as u64 / 65535) as u32;
-
-        if self.common_anode {
-            self.max_duty - duty
-        } else {
-            duty
-        }
-    }
-
-    /// Writes a color to the LED
-    ///
-    /// A duty write is a register store, and rewriting an unchanged duty has no visible
-    /// effect, so the task writes every color rather than skipping the ones that repeat.
-    pub fn set_color(&mut self, color: Rgb) {
-        let red_duty = self.channel_to_duty(color.r);
-        let green_duty = self.channel_to_duty(color.g);
-        let blue_duty = self.channel_to_duty(color.b);
-
-        self.pwm.ch1().set_duty_cycle(red_duty);
-        self.pwm.ch2().set_duty_cycle(green_duty);
-        self.pwm.ch3().set_duty_cycle(blue_duty);
-    }
-}
-
-// ============================================================================
-// RGB Task
-// ============================================================================
-
-/// Borrows the static sequences, and owns the one-step transitions built from captured
+/// Borrows the static rainbow, and owns the one-step transitions built from captured
 /// colors
 type Sequencer = RgbSequencer<RgbSequenceBuf<1>>;
 
 #[embassy_executor::task]
 pub async fn rgb_task(
-    pwm_tim3: SimplePwm<'static, TIM3>,
-    max_duty_tim3: u32,
-    pwm_tim1: SimplePwm<'static, TIM1>,
-    max_duty_tim1: u32,
+    mut led_1: EmbassyPwmRgbLed<'static, TIM3>,
+    mut led_2: EmbassyPwmRgbLed<'static, TIM1>,
 ) {
     info!("RGB task started");
 
     // The two LEDs have different types, one per timer, so each is written by name. A
     // sequencer's type does not depend on its LED, so the sequencers share an array that
     // commands index by LED ID.
-    let mut led_1 = EmbassyPwmRgbLed::new(pwm_tim3, max_duty_tim3, true);
-    let mut led_2 = EmbassyPwmRgbLed::new(pwm_tim1, max_duty_tim1, true);
     let mut sequencers = [Sequencer::with_storage(), Sequencer::with_storage()];
 
-    // Start with a short delay, will be updated after first service
-    let mut next_service_delay = Duration::from_millis(16);
+    // Service at once, so both LEDs show black until the first command
+    let mut next_service_delay = Duration::from_millis(0);
 
     loop {
-        // Wait for either a command or the next service time
+        // Wait for a command or the next service, whichever comes first
         let event = select(
             RGB_COMMAND_CHANNEL.receive(),
             Timer::after(next_service_delay),
         )
         .await;
 
-        // One clock reading per pass, shared by the command and both LEDs, so they stay
+        // One clock reading per pass, shared by the commands and both LEDs, so they stay
         // on one timeline
         let now = Instant::now().as_millis();
 
-        if let Either::First(command) = event {
-            handle_command(command, &mut sequencers, now);
+        // Handle the command that ended the wait, then any queued behind it, so a Load
+        // and the Start sent after it show together
+        let mut command = match event {
+            Either::First(command) => Some(command),
+            Either::Second(()) => None,
+        };
+        while let Some(cmd) = command {
+            handle_command(cmd, &mut sequencers, now);
+            command = RGB_COMMAND_CHANNEL.try_receive().ok();
         }
 
-        // Service both, so a command shows on its LED without waiting
+        // Service both on every pass, so a command shows on its LED without waiting
         let [sequencer_1, sequencer_2] = &mut sequencers;
 
         let (color_1, timing_1) = sequencer_1.service(now);
@@ -112,7 +63,7 @@ pub async fn rgb_task(
     }
 }
 
-/// Handle incoming commands using the library's handle_action method
+/// Dispatch a sequencer command to its LED's sequencer, or answer a color query
 fn handle_command(command: ExtendedCommand, sequencers: &mut [Sequencer; 2], now: u64) {
     match command {
         ExtendedCommand::Sequencer(cmd) => {
@@ -131,20 +82,14 @@ fn handle_command(command: ExtendedCommand, sequencers: &mut [Sequencer; 2], now
     }
 }
 
-/// How long to wait before servicing again, unless a command arrives first.
+/// How long to wait before servicing again, unless a command arrives first
 fn delay_for(timing: ServiceTiming) -> Duration {
     match timing {
-        ServiceTiming::Continuous => {
-            // Continuous animation - service at ~60fps
-            Duration::from_millis(16)
-        }
-        ServiceTiming::Delay(delay) => {
-            // Step transition - use the delay
-            Duration::from_millis(delay.get().into())
-        }
-        ServiceTiming::Forever => {
-            // Nothing changes until the next command, which ends the wait early
-            Duration::from_secs(3600)
-        }
+        // The color is changing: service at ~60 fps
+        ServiceTiming::Continuous => Duration::from_millis(16),
+        // The color holds: service when it changes
+        ServiceTiming::Delay(ms) => Duration::from_millis(ms.get().into()),
+        // Nothing changes until a command, which ends the wait early
+        ServiceTiming::Forever => Duration::from_secs(3600),
     }
 }

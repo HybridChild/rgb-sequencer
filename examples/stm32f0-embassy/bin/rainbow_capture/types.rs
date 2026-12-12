@@ -37,9 +37,6 @@ pub enum ExtendedCommand {
     },
 }
 
-/// Signal from button_task to app_logic_task when button is pressed
-pub static BUTTON_SIGNAL: Signal<ThreadModeRawMutex, ()> = Signal::new();
-
 /// Channel for sending commands from app_logic_task to rgb_task
 pub static RGB_COMMAND_CHANNEL: Channel<ThreadModeRawMutex, ExtendedCommand, 4> = Channel::new();
 
