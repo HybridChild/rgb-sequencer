@@ -3,41 +3,7 @@
 #![allow(dead_code)] // Items used across multiple test files; Rust analyzes per-file
 
 use core::num::NonZeroU32;
-use rgb_sequencer::{Rgb, RgbLed, ServiceTiming};
-
-// ============================================================================
-// Mock LED
-// ============================================================================
-
-/// Mock LED that records all color changes for testing
-pub struct MockLed {
-    current_color: Rgb,
-    color_history: heapless::Vec<Rgb, 32>,
-}
-
-impl MockLed {
-    pub fn new() -> Self {
-        Self {
-            current_color: Rgb::new(0, 0, 0),
-            color_history: heapless::Vec::new(),
-        }
-    }
-
-    pub fn get_last_color(&self) -> Rgb {
-        self.current_color
-    }
-
-    pub fn color_history(&self) -> &[Rgb] {
-        &self.color_history
-    }
-}
-
-impl RgbLed for MockLed {
-    fn set_color(&mut self, color: Rgb) {
-        self.current_color = color;
-        let _ = self.color_history.push(color);
-    }
-}
+use rgb_sequencer::{Rgb, ServiceTiming};
 
 // ============================================================================
 // Re-export color constants from library for test convenience

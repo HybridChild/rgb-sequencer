@@ -11,8 +11,8 @@
 //!   cat ../../reports/sizeof_report.md
 
 use rgb_sequencer::{
-    LoopCount, Rgb, RgbLed, RgbSequence, RgbSequenceBuf, RgbSequencer, SequenceStep,
-    SequencerAction, SequencerCommand, ServiceTiming, TransitionStyle,
+    LoopCount, Rgb, RgbSequence, RgbSequenceBuf, RgbSequencer, SequenceStep, SequencerAction,
+    SequencerCommand, ServiceTiming, TransitionStyle,
 };
 use std::fs::File;
 use std::io::Write;
@@ -30,12 +30,6 @@ struct SmallLed {
     _pin_b: u8,
 }
 
-impl RgbLed for SmallLed {
-    fn set_color(&mut self, _color: Rgb) {
-        // Mock implementation
-    }
-}
-
 // Medium LED - typical PWM implementation
 #[repr(C)]
 struct MediumLed {
@@ -43,12 +37,6 @@ struct MediumLed {
     _pwm_g: u32,
     _pwm_b: u32,
     _max_duty: u16,
-}
-
-impl RgbLed for MediumLed {
-    fn set_color(&mut self, _color: Rgb) {
-        // Mock implementation
-    }
 }
 
 // Large LED - complex driver with state
@@ -60,12 +48,6 @@ struct LargeLed {
     _max_duty: u16,
     _gamma_table: [u8; 16],
     _calibration: [f32; 3],
-}
-
-impl RgbLed for LargeLed {
-    fn set_color(&mut self, _color: Rgb) {
-        // Mock implementation
-    }
 }
 
 // ============================================================================
@@ -182,8 +164,8 @@ fn write_sequence_table(f: &mut File) -> std::io::Result<()> {
     Ok(())
 }
 
-fn write_sequencer_row<L: RgbLed, const N: usize>(f: &mut File) -> std::io::Result<()> {
-    let total_size = size_of::<RgbSequencer<L, RgbSequenceBuf<N>>>();
+fn write_sequencer_row<const N: usize>(f: &mut File) -> std::io::Result<()> {
+    let total_size = size_of::<RgbSequencer<RgbSequenceBuf<N>>>();
     let sequence_size = size_of::<RgbSequenceBuf<N>>();
     writeln!(
         f,
@@ -196,13 +178,11 @@ fn write_sequencer_row<L: RgbLed, const N: usize>(f: &mut File) -> std::io::Resu
 }
 
 fn write_borrowing_sequencer_table(f: &mut File) -> std::io::Result<()> {
-    writeln!(f, "### `RgbSequencer<L>`, borrowing")?;
+    writeln!(f, "### `RgbSequencer`, borrowing")?;
     writeln!(f)?;
-    writeln!(f, "| LED | Total Size |")?;
-    writeln!(f, "|-----|------------|")?;
-    writeln!(f, "| Small | {} B |", size_of::<RgbSequencer<SmallLed>>())?;
-    writeln!(f, "| Medium | {} B |", size_of::<RgbSequencer<MediumLed>>())?;
-    writeln!(f, "| Large | {} B |", size_of::<RgbSequencer<LargeLed>>())?;
+    writeln!(f, "| Total Size |")?;
+    writeln!(f, "|------------|")?;
+    writeln!(f, "| {} B |", size_of::<RgbSequencer>())?;
     writeln!(f)?;
     Ok(())
 }
@@ -241,12 +221,8 @@ fn write_action_table(f: &mut File) -> std::io::Result<()> {
     Ok(())
 }
 
-fn write_sequencer_table<L: RgbLed>(f: &mut File, led_name: &str) -> std::io::Result<()> {
-    writeln!(
-        f,
-        "### `RgbSequencer<{}, RgbSequenceBuf<N>>`, owning",
-        led_name
-    )?;
+fn write_sequencer_table(f: &mut File) -> std::io::Result<()> {
+    writeln!(f, "### `RgbSequencer<RgbSequenceBuf<N>>`, owning")?;
     writeln!(f)?;
     writeln!(
         f,
@@ -256,11 +232,11 @@ fn write_sequencer_table<L: RgbLed>(f: &mut File, led_name: &str) -> std::io::Re
         f,
         "|----------|------------|---------------|--------------|"
     )?;
-    write_sequencer_row::<L, 4>(f)?;
-    write_sequencer_row::<L, 8>(f)?;
-    write_sequencer_row::<L, 16>(f)?;
-    write_sequencer_row::<L, 32>(f)?;
-    write_sequencer_row::<L, 64>(f)?;
+    write_sequencer_row::<4>(f)?;
+    write_sequencer_row::<8>(f)?;
+    write_sequencer_row::<16>(f)?;
+    write_sequencer_row::<32>(f)?;
+    write_sequencer_row::<64>(f)?;
     writeln!(f)?;
     Ok(())
 }
@@ -297,9 +273,7 @@ fn main() -> std::io::Result<()> {
     )?;
     writeln!(&mut file)?;
     write_borrowing_sequencer_table(&mut file)?;
-    write_sequencer_table::<SmallLed>(&mut file, "Small")?;
-    write_sequencer_table::<MediumLed>(&mut file, "Medium")?;
-    write_sequencer_table::<LargeLed>(&mut file, "Large")?;
+    write_sequencer_table(&mut file)?;
 
     // Command table
     write_action_table(&mut file)?;

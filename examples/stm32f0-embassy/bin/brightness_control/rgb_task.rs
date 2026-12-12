@@ -4,8 +4,7 @@ use embassy_stm32::peripherals::TIM3;
 use embassy_stm32::timer::simple_pwm::SimplePwm;
 use embassy_time::{Instant, Timer};
 use rgb_sequencer::{
-    LoopCount, Rgb, RgbLed, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming,
-    TransitionStyle,
+    LoopCount, Rgb, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming, TransitionStyle,
     colors::{degrees, hue},
 };
 
@@ -43,10 +42,9 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> EmbassyPwmRgbLed<'d, 
             duty
         }
     }
-}
 
-impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> RgbLed for EmbassyPwmRgbLed<'d, T> {
-    fn set_color(&mut self, color: Rgb) {
+    /// Writes a color to the LED
+    pub fn set_color(&mut self, color: Rgb) {
         let red_duty = self.channel_to_duty(color.r);
         let green_duty = self.channel_to_duty(color.g);
         let blue_duty = self.channel_to_duty(color.b);
@@ -77,10 +75,10 @@ pub async fn rgb_task(pwm: SimplePwm<'static, TIM3>, max_duty: u32) {
     info!("Starting RGB task...");
 
     // Create LED wrapper (common anode = true)
-    let led = EmbassyPwmRgbLed::new(pwm, max_duty, true);
+    let mut led = EmbassyPwmRgbLed::new(pwm, max_duty, true);
 
     // Create sequencer
-    let mut sequencer = RgbSequencer::new(led);
+    let mut sequencer = RgbSequencer::new();
 
     // Load and start the rainbow sequence
     info!("Loading rainbow sequence...");
@@ -110,22 +108,22 @@ pub async fn rgb_task(pwm: SimplePwm<'static, TIM3>, max_duty: u32) {
                 }
             }
             Either::Second(_) => {
-                // Service the sequencer
+                // Service the sequencer and write its color to the LED
                 if sequencer.is_running() {
-                    match sequencer.service(Instant::now().as_millis()) {
-                        Ok(ServiceTiming::Continuous) => {
+                    let (color, timing) = sequencer.service(Instant::now().as_millis());
+                    led.set_color(color);
+
+                    match timing {
+                        ServiceTiming::Continuous => {
                             // Continue at current frame rate
                         }
-                        Ok(ServiceTiming::Delay(delay)) => {
+                        ServiceTiming::Delay(delay) => {
                             // Could optimize by sleeping for the delay,
                             // but we keep it simple at 60 FPS for demo
                             let _ = delay;
                         }
-                        Ok(ServiceTiming::Complete) => {
+                        ServiceTiming::Forever => {
                             info!("Sequence completed");
-                        }
-                        Err(e) => {
-                            info!("Service error: {:?}", e);
                         }
                     }
                 }

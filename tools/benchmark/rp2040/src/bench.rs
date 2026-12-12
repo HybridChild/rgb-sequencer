@@ -1,28 +1,6 @@
-use core::hint::black_box;
-use rgb_sequencer::{Rgb, RgbLed};
-
 // Benchmark configuration
 pub const WARMUP_ITERATIONS: u32 = 100;
 pub const BENCH_ITERATIONS: u32 = 1000;
-
-/// Minimal LED that just accepts colors (no actual hardware)
-pub struct BenchLed {
-    current_color: core::cell::Cell<Rgb>,
-}
-
-impl BenchLed {
-    pub fn new() -> Self {
-        Self {
-            current_color: core::cell::Cell::new(Rgb::new(0, 0, 0)),
-        }
-    }
-}
-
-impl RgbLed for BenchLed {
-    fn set_color(&mut self, color: Rgb) {
-        black_box(self.current_color.set(color));
-    }
-}
 
 pub fn cycles_to_micros(cycles: u32, cpu_freq_hz: u32) -> u32 {
     cycles / (cpu_freq_hz / 1_000_000)

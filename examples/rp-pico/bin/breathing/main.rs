@@ -127,7 +127,7 @@ fn main() -> ! {
     rprintln!("RGB LED configured on GPIO2 (R), GPIO3 (G), GPIO4 (B)");
 
     // Create RGB LED (common anode = true)
-    let led = PwmRgbLed::new(red_channel, green_channel, blue_channel, true);
+    let mut led = PwmRgbLed::new(red_channel, green_channel, blue_channel, true);
 
     // The RP2040 timer counts microseconds in 64 bits; the sequencer takes milliseconds
     let timer = Timer::new(pac.TIMER, &mut pac.RESETS, &clocks);
@@ -136,7 +136,7 @@ fn main() -> ! {
     rprintln!("=== Hardware Ready ===");
 
     // Create sequencer and start the function-based breathing sequence
-    let mut sequencer = RgbSequencer::new(led);
+    let mut sequencer = RgbSequencer::new();
     sequencer.load_and_start(&BREATHING, millis()).unwrap();
 
     rprintln!("Breathing sequence started");
@@ -145,7 +145,10 @@ fn main() -> ! {
     let mut delay = Delay::new(core.SYST, clocks.system_clock.freq().to_Hz());
 
     loop {
-        match sequencer.service(millis()).unwrap() {
+        let (color, timing) = sequencer.service(millis());
+        led.set_color(color);
+
+        match timing {
             ServiceTiming::Continuous => {
                 // Function-based animation - maintain frame rate
                 delay.delay_ms(FRAME_RATE_MS);
@@ -154,7 +157,7 @@ fn main() -> ! {
                 // Should not happen for function-based sequence
                 delay.delay_ms(hold_ms.get());
             }
-            ServiceTiming::Complete => {
+            ServiceTiming::Forever => {
                 // Should not happen for infinite sequence
                 break;
             }

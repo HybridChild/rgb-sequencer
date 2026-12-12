@@ -261,10 +261,10 @@ fn zero_duration_step_reports_complete_rather_than_dividing() {
     assert_eq!(SEQUENCE.evaluate(0).0, WHITE);
 }
 
-/// Loads a single Step to WHITE, so the color reaching the LED is the brightness
+/// Loads a single Step to WHITE, so the color `service()` returns is the brightness
 /// factor's effect on its own - no easing or interpolation in play.
 fn white_at_brightness(
-    sequencer: &mut rgb_sequencer::RgbSequencer<common::MockLed>,
+    sequencer: &mut rgb_sequencer::RgbSequencer,
     brightness: u16,
 ) -> rgb_sequencer::Rgb {
     static WHITE_HOLD: RgbSequenceBuf<1> = SequenceBuilder::new()
@@ -274,8 +274,7 @@ fn white_at_brightness(
     sequencer.load(&WHITE_HOLD);
     sequencer.set_brightness(brightness);
     sequencer.start(0).unwrap();
-    sequencer.service(0).unwrap();
-    sequencer.current_color()
+    sequencer.service(0).0
 }
 
 #[test]
@@ -284,8 +283,7 @@ fn full_brightness_bypasses_scaling() {
     // bypass. The arithmetic path at unity is covered separately, in color_tests.
     use rgb_sequencer::{RgbSequencer, SequencerState};
 
-    let led = common::MockLed::new();
-    let mut sequencer = RgbSequencer::new(led);
+    let mut sequencer = RgbSequencer::new();
 
     assert_eq!(white_at_brightness(&mut sequencer, FULL), WHITE);
     assert_eq!(sequencer.state(), SequencerState::Running);
@@ -297,8 +295,7 @@ fn partial_brightness_scales_exactly() {
     // Exact equality rather than a tolerance - the factor divides 65535 evenly here.
     use rgb_sequencer::{Rgb, RgbSequencer};
 
-    let led = common::MockLed::new();
-    let mut sequencer = RgbSequencer::new(led);
+    let mut sequencer = RgbSequencer::new();
 
     let half = white_at_brightness(&mut sequencer, 32768);
     assert_eq!(half, Rgb::new(32768, 32768, 32768));

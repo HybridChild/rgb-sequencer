@@ -1,30 +1,17 @@
 #![no_std]
 #![no_main]
 
+use core::hint::black_box;
 use cortex_m_rt::entry;
 use panic_halt as _;
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, Rgb, RgbLed, RgbSequenceBuf, RgbSequencer, SequenceBuilder,
+    BLACK, BLUE, GREEN, LoopCount, RED, RgbSequenceBuf, RgbSequencer, SequenceBuilder,
     TransitionStyle, WHITE,
 };
 
 /// Clock reading in milliseconds, opaque to the optimizer so LTO cannot fold evaluation away.
 fn now() -> u64 {
-    core::hint::black_box(0)
-}
-
-// ============================================================================
-// Minimal LED Implementation
-// ============================================================================
-
-/// Zero-size LED implementation for measuring library overhead
-pub struct MinimalLed;
-
-impl RgbLed for MinimalLed {
-    fn set_color(&mut self, _color: Rgb) {
-        // Minimal no-op implementation
-        core::hint::black_box(());
-    }
+    black_box(0)
 }
 
 // ============================================================================
@@ -41,8 +28,6 @@ static ENDLESS: RgbSequenceBuf<2> = SequenceBuilder::new()
 // This function uses the library to prevent optimizer from removing code
 #[inline(never)]
 fn test_sequence() {
-    let led = MinimalLed;
-
     // Single 4-step sequence built at run time and owned by its sequencer, with all features:
     // - Linear transitions
     // - start_color (smooth entry from black)
@@ -76,14 +61,14 @@ fn test_sequence() {
 
     // Exercise all API methods on a single sequencer
     if let Ok(seq) = sequence {
-        let mut sequencer: RgbSequencer<_, RgbSequenceBuf<4>> = RgbSequencer::with_storage(led);
+        let mut sequencer: RgbSequencer<RgbSequenceBuf<4>> = RgbSequencer::with_storage();
 
         // Load and start
         sequencer.load_owned(seq);
         let _ = sequencer.start(now());
 
-        // Service (updates LED)
-        let _ = sequencer.service(now());
+        // Service, keeping the returned color and hint so evaluation is not optimized away
+        black_box(sequencer.service(now()));
 
         // Pause and resume
         let _ = sequencer.pause(now());
@@ -98,15 +83,15 @@ fn test_sequence() {
         // Clear
         sequencer.clear();
 
-        core::hint::black_box(sequencer);
+        black_box(sequencer);
     }
 
     // Endless sequence on a sequencer that borrows it, so the loop-position path is linked
-    let mut sequencer = RgbSequencer::new(MinimalLed);
+    let mut sequencer = RgbSequencer::new();
     sequencer.load(&ENDLESS);
     let _ = sequencer.start(now());
-    let _ = sequencer.service(now());
-    core::hint::black_box(sequencer);
+    black_box(sequencer.service(now()));
+    black_box(sequencer);
 }
 
 #[entry]

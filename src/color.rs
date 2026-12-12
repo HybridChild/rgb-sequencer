@@ -5,7 +5,7 @@ use crate::fixed::{lerp_channel, scale_channel};
 /// An RGB color with 16 bits per channel.
 ///
 /// Channels are normalized values, not hardware values. Convert them to the native
-/// format in [`RgbLed::set_color`](crate::RgbLed::set_color).
+/// format where the application writes the color to its LED.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct Rgb {

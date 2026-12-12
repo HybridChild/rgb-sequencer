@@ -6,15 +6,6 @@ use crate::sequence::RgbSequence;
 use crate::types::ServiceTiming;
 use crate::{BLACK, FULL};
 
-/// Trait for abstracting RGB LED hardware.
-pub trait RgbLed {
-    /// Sets LED to specified color.
-    ///
-    /// Color channels are in the `0..=65535` range. Convert to your hardware's native
-    /// format in your implementation ([`Rgb::to_u8`] covers 8-bit drivers).
-    fn set_color(&mut self, color: Rgb);
-}
-
 /// RGB sequencer state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -69,7 +60,12 @@ impl core::fmt::Display for SequencerError {
     }
 }
 
-/// Controls a single RGB LED through sequences.
+/// Plays sequences for a single RGB LED and works out the color it should show.
+///
+/// [`service()`](Self::service) returns the color at `now` with a hint for when to call
+/// again, and the application writes the color to its LED, converting it to the LED's
+/// format there. The sequencer holds no LED, so it is plain data: one type serves LEDs of
+/// any kind, and a borrowing sequencer is `Copy` and can be a `const`.
 ///
 /// The sequencer plays a sequence it borrows or one it owns. [`load()`](Self::load)
 /// borrows a `&'static` sequence, such as a `static` built at compile time, and costs
@@ -82,12 +78,10 @@ impl core::fmt::Display for SequencerError {
 /// milliseconds. The sequencer never reads a clock itself, so passing the same `now` to
 /// every sequencer serviced in a frame keeps them exactly in sync. Clock arithmetic
 /// wraps, so no value of `now` can make a call panic.
-pub struct RgbSequencer<L: RgbLed, S = NoStorage> {
-    led: L,
+#[derive(Debug, Clone, Copy)]
+pub struct RgbSequencer<S = NoStorage> {
     playback: Playback,
     slot: Slot<S>,
-    current_color: Rgb,
-    color_epsilon: u16,
     brightness: u16,
 }
 
@@ -105,6 +99,7 @@ impl AsRef<RgbSequence> for NoStorage {
 }
 
 /// The sequence a sequencer plays, if any.
+#[derive(Debug, Clone, Copy)]
 enum Slot<S> {
     Empty,
     Borrowed(&'static RgbSequence),
@@ -113,8 +108,8 @@ enum Slot<S> {
 
 /// Lifecycle state, carrying the time each state needs.
 ///
-/// A running sequencer has an origin and a paused one has a position, by construction,
-/// so neither is ever unwrapped or left stale.
+/// A running sequencer has an origin, and a paused or complete one a position, by
+/// construction, so none is ever unwrapped or left stale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Playback {
     Idle,
@@ -127,45 +122,39 @@ enum Playback {
     Paused {
         position: u64,
     },
-    Complete,
+    /// Elapsed time at which `service()` found the sequence finished, whose color it
+    /// shows from then on.
+    Complete {
+        position: u64,
+    },
 }
 
-/// Default per-channel threshold below which a color change is not written to the LED.
-pub const DEFAULT_COLOR_EPSILON: u16 = 64;
-
-impl<L: RgbLed> RgbSequencer<L> {
-    /// Creates a sequencer that borrows its sequences, with LED off and default color
-    /// epsilon.
-    pub fn new(led: L) -> Self {
-        Self::with_epsilon(led, DEFAULT_COLOR_EPSILON)
-    }
-
-    /// Creates a sequencer that borrows its sequences, with custom color epsilon threshold.
-    pub fn with_epsilon(led: L, epsilon: u16) -> Self {
-        Self::create(led, epsilon)
+impl RgbSequencer {
+    /// Creates a sequencer that borrows its sequences, with nothing loaded and full
+    /// brightness.
+    pub const fn new() -> Self {
+        Self::with_storage()
     }
 }
 
-impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
-    /// Creates a sequencer that can also own a sequence of type `S`, with LED off and
-    /// default color epsilon.
+impl<S: AsRef<RgbSequence>> Default for RgbSequencer<S> {
+    /// Returns a sequencer with nothing loaded and full brightness, as
+    /// [`with_storage()`](Self::with_storage) does.
+    fn default() -> Self {
+        Self::with_storage()
+    }
+}
+
+impl<S: AsRef<RgbSequence>> RgbSequencer<S> {
+    /// Creates a sequencer that can also own a sequence of type `S`, with nothing loaded
+    /// and full brightness.
     ///
     /// `S` is usually an [`RgbSequenceBuf<N>`](crate::RgbSequenceBuf), and is named in the
-    /// sequencer's type: `RgbSequencer<Led, RgbSequenceBuf<8>>`.
-    pub fn with_storage(led: L) -> Self {
-        Self::create(led, DEFAULT_COLOR_EPSILON)
-    }
-
-    /// Creates a sequencer with nothing loaded and the LED off.
-    fn create(mut led: L, epsilon: u16) -> Self {
-        led.set_color(BLACK);
-
+    /// sequencer's type: `RgbSequencer<RgbSequenceBuf<8>>`.
+    pub const fn with_storage() -> Self {
         Self {
-            led,
             playback: Playback::Idle,
             slot: Slot::Empty,
-            current_color: BLACK,
-            color_epsilon: epsilon,
             brightness: FULL,
         }
     }
@@ -257,7 +246,7 @@ impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
     /// Transitions from `Running`, `Paused` or `Complete` to `Running` state.
     pub fn restart(&mut self, now: u64) -> Result<(), SequencerError> {
         match self.playback {
-            Playback::Running { .. } | Playback::Paused { .. } | Playback::Complete => {
+            Playback::Running { .. } | Playback::Paused { .. } | Playback::Complete { .. } => {
                 self.playback = Playback::Running { origin: now };
                 Ok(())
             }
@@ -265,70 +254,78 @@ impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
         }
     }
 
-    /// Services sequencer at `now`, updating LED if color changed.
+    /// Returns the color the LED should show at `now`, and when to call again.
     ///
-    /// Must be called from `Running` state. Returns timing hint for next service call.
+    /// Answers in every state, with brightness applied:
+    ///
+    /// | State | Color | Hint |
+    /// |---|---|---|
+    /// | `Idle`, `Loaded` | black | `Forever` |
+    /// | `Running` | the sequence's color at `now` | the sequence's hint at `now` |
+    /// | `Paused` | the color where playback paused | `Forever` |
+    /// | `Complete` | the color the sequence finished on | `Forever` |
+    ///
+    /// A running sequence whose hint is [`ServiceTiming::Forever`] has finished, and moves
+    /// to `Complete`.
+    #[must_use = "the returned color is what the LED should show"]
     #[inline]
-    pub fn service(&mut self, now: u64) -> Result<ServiceTiming, SequencerError> {
-        let (new_color, timing) = self.evaluate(now)?;
+    pub fn service(&mut self, now: u64) -> (Rgb, ServiceTiming) {
+        let (color, timing) = self.peek(now);
 
-        // Apply brightness to the evaluated color. Full brightness is the common case,
-        // so skip the scaling entirely rather than multiplying by unity.
-        let dimmed_color = if self.brightness == FULL {
-            new_color
+        if let (Playback::Running { origin }, ServiceTiming::Forever) = (self.playback, timing) {
+            self.playback = Playback::Complete {
+                position: now.wrapping_sub(origin),
+            };
+        }
+
+        (color, timing)
+    }
+
+    /// Returns what [`service()`](Self::service) would return at `now`, without changing
+    /// state.
+    ///
+    /// A running sequence peeked past its end stays `Running`.
+    #[must_use]
+    #[inline]
+    pub fn peek(&self, now: u64) -> (Rgb, ServiceTiming) {
+        let (color, timing) = self.lookup(now);
+
+        // Full brightness is the common case, so skip the scaling entirely rather than
+        // multiplying by unity.
+        let color = if self.brightness == FULL {
+            color
         } else {
-            new_color.scale(self.brightness)
+            color.scale(self.brightness)
         };
 
-        // Update LED only if the color changed by more than the epsilon threshold.
-        // This avoids unnecessary hardware writes during static holds and suppresses
-        // sub-perceptual churn during slow fades. Particularly valuable for slow
-        // I2C/SPI LED drivers.
-        if !dimmed_color.approx_eq(self.current_color, self.color_epsilon) {
-            self.led.set_color(dimmed_color);
-            self.current_color = dimmed_color;
-        }
-
-        if timing == ServiceTiming::Complete {
-            self.playback = Playback::Complete;
-        }
-
-        Ok(timing)
+        (color, timing)
     }
 
-    /// Peeks at the timing hint for `now` without updating LED or advancing state.
-    ///
-    /// Returns `SequencerError::InvalidState` if not in `Running` state.
+    /// Looks up the color and timing hint at `now` for the current state, before
+    /// brightness.
     #[inline]
-    pub fn peek_next_timing(&self, now: u64) -> Result<ServiceTiming, SequencerError> {
-        let (_color, timing) = self.evaluate(now)?;
-        Ok(timing)
-    }
-
-    /// Looks up the sequence's color and timing hint at `now`, before brightness.
-    #[inline]
-    fn evaluate(&self, now: u64) -> Result<(Rgb, ServiceTiming), SequencerError> {
-        // Every state but `Idle` holds a sequence, so only the state can refuse.
-        let (Playback::Running { origin }, Some(sequence)) =
-            (self.playback, self.current_sequence())
-        else {
-            return Err(self.invalid_state("Running"));
+    fn lookup(&self, now: u64) -> (Rgb, ServiceTiming) {
+        // Every state but `Idle` holds a sequence.
+        let (playback, Some(sequence)) = (self.playback, self.current_sequence()) else {
+            return (BLACK, ServiceTiming::Forever);
         };
 
-        Ok(sequence.evaluate(now.wrapping_sub(origin)))
+        match playback {
+            Playback::Running { origin } => sequence.evaluate(now.wrapping_sub(origin)),
+            Playback::Paused { position } | Playback::Complete { position } => {
+                (sequence.evaluate(position).0, ServiceTiming::Forever)
+            }
+            Playback::Idle | Playback::Loaded => (BLACK, ServiceTiming::Forever),
+        }
     }
 
-    /// Stops sequence and turns LED off.
+    /// Stops sequence, keeping it loaded; the next `service()` returns black.
     ///
     /// Transitions from `Running`, `Paused` or `Complete` to `Loaded` state.
     pub fn stop(&mut self) -> Result<(), SequencerError> {
         match self.playback {
-            Playback::Running { .. } | Playback::Paused { .. } | Playback::Complete => {
+            Playback::Running { .. } | Playback::Paused { .. } | Playback::Complete { .. } => {
                 self.playback = Playback::Loaded;
-
-                self.led.set_color(BLACK);
-                self.current_color = BLACK;
-
                 Ok(())
             }
             _ => Err(self.invalid_state("Running, Paused, or Complete")),
@@ -337,8 +334,8 @@ impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
 
     /// Pauses sequence at its position at `now`.
     ///
-    /// The LED keeps its current color, and `resume()` continues from the same position
-    /// however long the pause lasts.
+    /// `service()` returns the color at that position until a control call, and `resume()`
+    /// continues from it however long the pause lasts.
     pub fn pause(&mut self, now: u64) -> Result<(), SequencerError> {
         let Playback::Running { origin } = self.playback else {
             return Err(self.invalid_state("Running"));
@@ -362,13 +359,10 @@ impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
         Ok(())
     }
 
-    /// Clears sequence and turns LED off.
+    /// Clears sequence and transitions to `Idle` state; the next `service()` returns black.
     pub fn clear(&mut self) {
         self.slot = Slot::Empty;
         self.playback = Playback::Idle;
-
-        self.led.set_color(BLACK);
-        self.current_color = BLACK;
     }
 
     /// Returns current state.
@@ -379,14 +373,8 @@ impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
             Playback::Loaded => SequencerState::Loaded,
             Playback::Running { .. } => SequencerState::Running,
             Playback::Paused { .. } => SequencerState::Paused,
-            Playback::Complete => SequencerState::Complete,
+            Playback::Complete { .. } => SequencerState::Complete,
         }
-    }
-
-    /// Returns current color.
-    #[inline]
-    pub fn current_color(&self) -> Rgb {
-        self.current_color
     }
 
     /// Returns true if paused.
@@ -415,27 +403,13 @@ impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
     ///
     /// When running, returns the time since start, not counting time spent paused.
     /// When paused, returns the frozen position where playback will resume, whatever
-    /// `now` is. Returns `None` in any other state.
+    /// `now` is. Returns `None` in any other state, `Complete` included.
     pub fn elapsed_ms(&self, now: u64) -> Option<u64> {
         match self.playback {
             Playback::Running { origin } => Some(now.wrapping_sub(origin)),
             Playback::Paused { position } => Some(position),
             _ => None,
         }
-    }
-
-    /// Returns the current color epsilon threshold.
-    #[inline]
-    pub fn color_epsilon(&self) -> u16 {
-        self.color_epsilon
-    }
-
-    /// Sets the color epsilon threshold.
-    ///
-    /// Controls the sensitivity of color change detection.
-    #[inline]
-    pub fn set_color_epsilon(&mut self, epsilon: u16) {
-        self.color_epsilon = epsilon;
     }
 
     /// Returns current brightness multiplier, where 65535 is full brightness.
@@ -445,6 +419,8 @@ impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
     }
 
     /// Sets global brightness multiplier, where 65535 is full brightness and 0 is off.
+    ///
+    /// Scales the color `service()` returns in every state, from the next call on.
     #[inline]
     pub fn set_brightness(&mut self, brightness: u16) {
         self.brightness = brightness;
@@ -455,7 +431,7 @@ impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
     /// When running, returns the position at `now`, which is the end of the last step once
     /// a finite sequence has run its course but not yet been serviced. When paused, returns
     /// the frozen position where the sequence will resume from. Returns `None` in any other
-    /// state, or if the sequence is function-based.
+    /// state, `Complete` included, or if the sequence is function-based.
     #[inline]
     pub fn current_position(&self, now: u64) -> Option<Position> {
         let elapsed = self.elapsed_ms(now)?;
@@ -465,24 +441,6 @@ impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
             step_index: step_position.step_index,
             loop_index: step_position.loop_index,
         })
-    }
-
-    /// Consumes the sequencer and returns the LED.
-    #[inline]
-    pub fn into_led(self) -> L {
-        self.led
-    }
-
-    /// Consumes the sequencer and returns the LED and the owned sequence, if one is loaded.
-    ///
-    /// A borrowed sequence is not returned: whoever lent it still has it.
-    #[inline]
-    pub fn into_parts(self) -> (L, Option<S>) {
-        let sequence = match self.slot {
-            Slot::Owned(sequence) => Some(sequence),
-            Slot::Empty | Slot::Borrowed(_) => None,
-        };
-        (self.led, sequence)
     }
 
     /// The error for an operation not allowed in the current state.

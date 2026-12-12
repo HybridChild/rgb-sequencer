@@ -9,7 +9,7 @@ use crate::hardware_setup::{HardwareContext, Led1};
 use crate::sequences::{BREATHING, FLAME, POLICE, RAINBOW};
 
 /// Type alias for the sequencer, which borrows the static sequences
-type Sequencer = RgbSequencer<Led1>;
+type Sequencer = RgbSequencer;
 
 /// Operating modes for the RGB LED
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +38,7 @@ impl Mode {
 
 /// Application state containing all runtime data
 pub struct AppState {
+    led: Led1,
     sequencer: Sequencer,
     button: crate::hardware_setup::Button,
     onboard_led: crate::hardware_setup::OnboardLed,
@@ -49,7 +50,7 @@ impl AppState {
     /// Initialize the application with hardware and initial mode
     pub fn new(hw: HardwareContext) -> Self {
         // Create sequencer
-        let mut sequencer = RgbSequencer::new(hw.led_1);
+        let mut sequencer = RgbSequencer::new();
 
         // Start with Rainbow mode
         let initial_mode = Mode::Rainbow;
@@ -58,6 +59,7 @@ impl AppState {
         rprintln!("Initial mode: {:?}", initial_mode);
 
         Self {
+            led: hw.led_1,
             sequencer,
             button: hw.button,
             onboard_led: hw.onboard_led,
@@ -115,18 +117,14 @@ impl AppState {
         self.load_mode(next_mode, now);
     }
 
-    /// Service sequencer and return timing
+    /// Service sequencer, write its color to the LED, and return timing
     fn service_sequencer(&mut self, now: u64) -> ServiceTiming {
         if self.sequencer.is_running() {
-            match self.sequencer.service(now) {
-                Ok(timing) => timing,
-                Err(e) => {
-                    rprintln!("RGB LED sequencer error: {:?}", e);
-                    ServiceTiming::Complete
-                }
-            }
+            let (color, timing) = self.sequencer.service(now);
+            self.led.set_color(color);
+            timing
         } else {
-            ServiceTiming::Complete
+            ServiceTiming::Forever
         }
     }
 
@@ -150,7 +148,7 @@ impl AppState {
                 // Step transition - use WFI (interrupt will wake us for next step)
                 cortex_m::asm::wfi();
             }
-            ServiceTiming::Complete => {
+            ServiceTiming::Forever => {
                 // RGB LED paused or completed - just sleep and let interrupts wake us
                 cortex_m::asm::wfi();
             }

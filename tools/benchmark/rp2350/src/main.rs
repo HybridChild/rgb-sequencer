@@ -11,9 +11,7 @@ use rtt_target::ChannelMode;
 use panic_rtt_target as _;
 use rtt_target::rprintln;
 
-use bench::{
-    BENCH_ITERATIONS, BenchLed, HardwareTimer, RpTimer, WARMUP_ITERATIONS, cycles_to_micros,
-};
+use bench::{BENCH_ITERATIONS, HardwareTimer, RpTimer, WARMUP_ITERATIONS, cycles_to_micros};
 
 use rgb_sequencer::{LoopCount, RgbSequenceBuf, RgbSequencer, SequenceBuilder, TransitionStyle};
 
@@ -72,8 +70,7 @@ fn main() -> ! {
         timer_freq_hz: u32,
         cpu_freq_hz: u32,
     ) -> u32 {
-        let led = BenchLed::new();
-        let mut sequencer = RgbSequencer::<BenchLed, RgbSequenceBuf<N>>::with_storage(led);
+        let mut sequencer = RgbSequencer::<RgbSequenceBuf<N>>::with_storage();
         let mut builder = SequenceBuilder::<N>::new();
 
         for i in 0..N {

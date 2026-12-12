@@ -28,30 +28,14 @@ use rtt_target::{rprintln, rtt_init_print};
 use rp_pico_examples::rgb_led::PwmRgbLed;
 
 use rgb_sequencer::{
-    BLACK, DEFAULT_COLOR_EPSILON, LoopCount, RED, Rgb, RgbSequenceBuf, RgbSequencer,
-    SequenceBuilder, ServiceTiming, TransitionStyle,
+    BLACK, LoopCount, RED, Rgb, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming,
+    TransitionStyle,
 };
 
 pub const FRAME_RATE_MS: u32 = 16;
 
-/// Ten seconds keeps the per-frame step well above the epsilon threshold. Past about 16
-/// seconds a full-range fade moves less than [`DEFAULT_COLOR_EPSILON`] per frame, and
-/// the sequencer starts skipping LED writes - stepping that comes from the epsilon
-/// rather than from the color math.
+/// Length of each ramp.
 const FADE_MS: u32 = 10_000;
-
-/// Zero rather than [`DEFAULT_COLOR_EPSILON`], so that every frame reaches the LED and
-/// the statistics below measure the color pipeline instead of the write-suppression
-/// policy layered over it.
-///
-/// With the default 64 the loop reports its own sampling as banding. Where the fade
-/// reverses direction, the color genuinely moves less than the threshold and the write
-/// is correctly suppressed - but `current_color()` then lags a frame, and the frame
-/// after the turnaround measures a span of `32 - 2y` ms rather than 16, where `y` is how
-/// far the boundary fell before the frame tick. That single parameter accounts for every
-/// anomaly observed on hardware, high and low, including the occasional zero when the
-/// following frame is suppressed as well.
-const EPSILON: u16 = 0;
 
 /// Print every frame as CSV for offline plotting. The summary below is computed on the
 /// device and survives dropped RTT output; this does not.
@@ -136,24 +120,19 @@ fn main() -> ! {
     green_channel.output_to(pins.gpio3);
     blue_channel.output_to(pins.gpio4);
 
-    let led = PwmRgbLed::new(red_channel, green_channel, blue_channel, true);
+    let mut led = PwmRgbLed::new(red_channel, green_channel, blue_channel, true);
 
     // The RP2040 timer counts microseconds in 64 bits; the sequencer takes milliseconds
     let timer = Timer::new(pac.TIMER, &mut pac.RESETS, &clocks);
     let millis = || timer.get_counter().ticks() / 1000;
 
-    let mut sequencer = RgbSequencer::with_epsilon(led, EPSILON);
+    let mut sequencer = RgbSequencer::new();
     sequencer.load_and_start(&FADES, millis()).unwrap();
 
     // rtt-target's single-argument arm writes the string verbatim rather than
     // formatting it, so every placeholder below needs a positional argument.
     let expected = 65535 / (FADE_MS / FRAME_RATE_MS);
-    rprintln!(
-        "PWM top 65535, epsilon {} (library default {}), {} ms ramps",
-        EPSILON,
-        DEFAULT_COLOR_EPSILON,
-        FADE_MS
-    );
+    rprintln!("PWM top 65535, {} ms ramps", FADE_MS);
     rprintln!(
         "Expect every step at ~{} counts, at both ends of every ramp.",
         expected
@@ -165,7 +144,7 @@ fn main() -> ! {
 
     let mut delay = Delay::new(core.SYST, clocks.system_clock.freq().to_Hz());
 
-    let mut previous = sequencer.current_color();
+    let mut previous = sequencer.peek(millis()).0;
     let mut step_index = 0usize;
     let mut frames = 0u32;
     let mut updates = 0u32;
@@ -179,9 +158,8 @@ fn main() -> ! {
     loop {
         // One reading per frame, so the service and the position report agree
         let now = millis();
-        let timing = sequencer.service(now).unwrap();
-
-        let color = sequencer.current_color();
+        let (color, timing) = sequencer.service(now);
+        led.set_color(color);
 
         // Report once per ramp rather than per frame, so the numbers survive RTT drops.
         // Closing the previous ramp before this frame is counted keeps the boundary,
@@ -234,7 +212,7 @@ fn main() -> ! {
         match timing {
             ServiceTiming::Continuous => delay.delay_ms(FRAME_RATE_MS),
             ServiceTiming::Delay(hold_ms) => delay.delay_ms(hold_ms.get()),
-            ServiceTiming::Complete => break,
+            ServiceTiming::Forever => break,
         }
     }
 
