@@ -97,34 +97,16 @@ impl AppState {
         }
     }
 
-    /// Service both sequencers and return the most urgent timing
+    /// Service both sequencers, write their colors to their LEDs, and return the most
+    /// urgent timing
     fn service_sequencers(&mut self, now: u64) -> ServiceTiming {
-        let state_1 = self.sequencer_1.state();
-        let state_2 = self.sequencer_2.state();
+        let (color_1, timing_1) = self.sequencer_1.service(now);
+        self.led_1.set_color(color_1);
 
-        let mut result = ServiceTiming::Forever;
+        let (color_2, timing_2) = self.sequencer_2.service(now);
+        self.led_2.set_color(color_2);
 
-        // Service LED 1
-        if state_1 == SequencerState::Running {
-            let (color, timing) = self.sequencer_1.service(now);
-            self.led_1.set_color(color);
-            result = result.min(timing);
-            if timing == ServiceTiming::Forever {
-                rprintln!("LED 1 sequence completed");
-            }
-        }
-
-        // Service LED 2
-        if state_2 == SequencerState::Running {
-            let (color, timing) = self.sequencer_2.service(now);
-            self.led_2.set_color(color);
-            result = result.min(timing);
-            if timing == ServiceTiming::Forever {
-                rprintln!("LED 2 sequence completed");
-            }
-        }
-
-        result
+        timing_1.min(timing_2)
     }
 
     /// Check for button press and handle it
@@ -148,7 +130,7 @@ impl AppState {
                 cortex_m::asm::wfi();
             }
             ServiceTiming::Forever => {
-                // Both paused or complete - just sleep and let interrupts wake us
+                // Nothing changes until a button press - sleep until the next interrupt
                 cortex_m::asm::wfi();
             }
         }

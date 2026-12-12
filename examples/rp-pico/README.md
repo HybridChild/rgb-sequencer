@@ -101,7 +101,7 @@ The other two examples run PWM with `top = 1000`, which maps roughly 65 channel 
 - Ten-second Linear fades, black to red and black to amber
 - Full 16-bit PWM, so a channel value reaches the LED unchanged
 - Per-ramp step-size statistics over RTT, computed on the device
-- Compile-time constants for the fade duration, the color epsilon and per-frame CSV output
+- Compile-time constants for the fade duration and per-frame CSV output
 
 **Expected output:**
 ```
@@ -112,12 +112,7 @@ Roughly 625 frames at the 16 ms frame rate, each moving about 105 counts; frame 
 
 **What to look at:** PWM duty is linear in light while channel values are gamma-encoded, so a linear ramp appears to move fastest at the start. Watch the first second out of black — that is where the eye is most able to resolve individual steps.
 
-**Why `EPSILON` defaults to 0 here rather than to `DEFAULT_COLOR_EPSILON`:** the statistics are meant to measure the color pipeline, not the write-suppression policy layered over it. At the default 64 the loop reports its own sampling as banding. Where the fade reverses direction the color genuinely moves less than the threshold, so the write is correctly suppressed — but `current_color()` then lags a frame, and the frame after the turnaround measures a span of `32 - 2y` ms instead of 16, where `y` is how far the boundary fell before the frame tick. Sweeping `y` across its 16 ms range reproduces every value seen on hardware, from 169 counts down through 68 and occasionally to 0 when the following frame is suppressed as well. Set it back to 64 to watch that happen; it says nothing about the fade.
-
-**Two things that produce genuine stepping unrelated to the color math:**
-
-- Raising `FADE_MS` past about 16 seconds with a non-zero `EPSILON`. A full-range fade then moves less than 64 counts per frame throughout, and the sequencer suppresses writes everywhere rather than only at turnarounds — at 30 s only half the frames reach the LED.
-- Reverting `top` to 1000, which reintroduces the 65-count duty granularity this binary exists to avoid.
+Every frame writes the color `service()` returned, so the statistics measure the color pipeline and nothing else. **Reverting `top` to 1000 does produce genuine stepping unrelated to the color math**, because it reintroduces the 65-count duty granularity this binary exists to avoid.
 
 **Run:**
 ```bash

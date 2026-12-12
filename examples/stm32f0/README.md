@@ -101,7 +101,7 @@ Smooth rainbow animation with interactive color capture using two independent RG
 
 **Behavior:**
 1. On startup, LED 1 begins its rainbow animation, LED 2 is off
-2. Press button → LED 1 pauses at current color, LED 2 lights up with that same color
+2. Press button → LED 1 pauses at current color, LED 2 fades to that same color over 2 seconds
 3. Press button again → LED 1 resumes animation, LED 2 continues holding the captured color
 4. Repeat to capture different colors from the rainbow cycle
 

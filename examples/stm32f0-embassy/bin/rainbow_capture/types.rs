@@ -10,6 +10,16 @@ pub enum LedId {
     Led2,
 }
 
+impl LedId {
+    /// Where this LED's sequencer sits in the RGB task's array
+    pub const fn index(self) -> usize {
+        match self {
+            LedId::Led1 => 0,
+            LedId::Led2 => 1,
+        }
+    }
+}
+
 /// Extended command type that includes color queries
 ///
 /// The library's SequencerCommand handles Load/Start/Pause/Resume/etc,

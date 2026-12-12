@@ -39,7 +39,7 @@ fn breathing_sine_wave(base_color: Rgb, elapsed_ms: u64) -> Rgb {
 /// Timing function for continuous animation
 ///
 /// Returns `Continuous` so the animation is serviced every frame for smooth
-/// transitions. Never returns `Complete` since this is an infinite animation.
+/// transitions. Never returns `Forever`, since the animation never ends.
 fn continuous_timing(_elapsed_ms: u64) -> ServiceTiming {
     ServiceTiming::Continuous
 }

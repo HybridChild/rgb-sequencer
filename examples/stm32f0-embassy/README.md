@@ -3,7 +3,7 @@
 Embassy async examples for STM32F NUCLEO-F072RB board.
 
 - **[mode_switcher](#mode_switcher)** - Example demonstrating single-LED control with mode switching using async tasks and channels. Features a **function-based breathing sequence** using sine wave animation.
-- **[rainbow_capture](#rainbow_capture)** - Example demonstrating smooth rainbow transitions with interactive color capture using async tasks, channels, and signals. Shows **individual LED control** with the enum wrapper pattern for managing heterogeneous LED types.
+- **[rainbow_capture](#rainbow_capture)** - Example demonstrating smooth rainbow transitions with interactive color capture using async tasks, channels, and signals. Shows **individual LED control** of two LEDs of different types, whose sequencers share one array.
 - **[transition_styles](#transition_styles)** - Example demonstrating all five TransitionStyle variants (Step, Linear, EaseIn, EaseOut, EaseInOut) with visual mode indication using the onboard LED.
 - **[brightness_control](#brightness_control)** - Example demonstrating **global brightness control** with runtime adjustment. Button press cycles through brightness levels while maintaining the same rainbow sequence.
 
@@ -70,12 +70,12 @@ cargo run --release --bin mode_switcher
 
 ### rainbow_capture
 
-Smooth rainbow animation with interactive color capture using two independent RGB LEDs, async tasks, and enum wrapper pattern for heterogeneous LED management.
+Smooth rainbow animation with interactive color capture using two independent RGB LEDs and async tasks.
 
 **Features:**
 - LED 1: Continuous red → green → blue rainbow cycle
 - LED 2: Captures and displays current color from LED 1 on button press with smooth 2s transition
-- Enum wrapper collection (`AnyLed`) for managing TIM1 and TIM3 LEDs together
+- The TIM3 and TIM1 LEDs have different types and are each written by name, while their sequencers share one type and sit in an array that commands index by LED
 - The rainbow and the off sequence are `static`s sent by reference; the transition built from the captured color is sent by value
 - Pause/resume control, continuing from the paused position
 - Query-response pattern using channels and signals

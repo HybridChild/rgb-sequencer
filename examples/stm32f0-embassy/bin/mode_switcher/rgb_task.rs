@@ -41,6 +41,9 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> EmbassyPwmRgbLed<'d, 
     }
 
     /// Writes a color to the LED
+    ///
+    /// A duty write is a register store, and rewriting an unchanged duty has no visible
+    /// effect, so the task writes every color rather than skipping the ones that repeat.
     pub fn set_color(&mut self, color: Rgb) {
         let red_duty = self.channel_to_duty(color.r);
         let green_duty = self.channel_to_duty(color.g);
@@ -98,7 +101,7 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
                     }
                 }
 
-                // Service to set color and get delay
+                // Service at once, so the command shows on the LED without waiting
                 next_service_delay = service_and_get_delay(&mut sequencer, &mut led_1, now);
             }
             Either::Second(_) => {
@@ -110,16 +113,13 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
     }
 }
 
-/// Service the sequencer, write its color to the LED, and return the appropriate delay.
+/// Service the sequencer, write its color to the LED, and return how long to wait before
+/// servicing again, unless a command arrives first.
 fn service_and_get_delay(
     sequencer: &mut RgbSequencer,
     led: &mut EmbassyPwmRgbLed<TIM3>,
     now: u64,
 ) -> Duration {
-    if !sequencer.is_running() {
-        return Duration::from_secs(3600);
-    }
-
     let (color, timing) = sequencer.service(now);
     led.set_color(color);
 
@@ -133,8 +133,7 @@ fn service_and_get_delay(
             Duration::from_millis(delay.get().into())
         }
         ServiceTiming::Forever => {
-            info!("Sequence completed");
-            // Sequence complete - wait indefinitely - One hour for simplicity
+            // Nothing changes until the next command, which ends the wait early
             Duration::from_secs(3600)
         }
     }
