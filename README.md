@@ -122,10 +122,10 @@ Flash used by the library, measured with [binary-analyzer](tools/binary-analyzer
 
 | Target | Flash |
 |--------|-------|
-| `thumbv6m-none-eabi` (Cortex-M0/M0+, no FPU) | 2888 B |
-| `thumbv7em-none-eabihf` (Cortex-M4F/M7, FPU) | 2376 B |
+| `thumbv6m-none-eabi` (Cortex-M0/M0+, no FPU) | 3528 B |
+| `thumbv7em-none-eabihf` (Cortex-M4F/M7, FPU) | 3056 B |
 
-The reference binary drives a finite sequence built at run time and an endless one built at compile time through loading, starting, pausing, resuming, restarting and clearing, with the clock reading hidden from the optimizer. Neither target links a soft-float routine or a 64-bit divide. Full report, with a per-symbol breakdown, in [binary_report.md](reports/binary_report.md).
+The reference binary drives a finite sequence built at run time and an endless one built at compile time through every control call, `peek`, brightness and a command. The clock reading, brightness, command and sequencer state are hidden from the optimizer, as they are in an application's main loop. Neither target links a soft-float routine or a 64-bit divide. Full report, with a per-symbol breakdown, in [binary_report.md](reports/binary_report.md).
 
 ### Timing
 

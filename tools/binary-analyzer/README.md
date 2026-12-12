@@ -18,9 +18,10 @@ The analysis uses `minimal/` - a bare-bones embedded binary with:
 
 - **A 4-step finite sequence**: Red → Green → Blue → White with Linear and Step transitions, built at run time and owned by its sequencer
 - **All features exercised**: `start_color`, `landing_color`, finite loop count
-- **API methods exercised**: `load`, `load_owned`, `start`, `service`, `pause`, `resume`, `restart`, `state`, `clear`
+- **API methods exercised**: `load`, `load_owned`, `start`, `service`, `peek`, `pause`, `resume`, `restart`, `stop`, `state`, `clear`, `set_brightness`, `handle_action`
 - **A 2-step endless sequence**, built at compile time into a `static`, borrowed by a second sequencer and serviced so the loop-position path is linked
 - **An opaque clock**: each `now` is a `u64` of milliseconds passed through `core::hint::black_box`, so LTO cannot evaluate the sequences at compile time
+- **Opaque inputs and state**: the brightness and the action given to `handle_action` pass through `core::hint::black_box`, so the scaling and every action are linked, and so does each sequencer before `service()`, as in a main loop, so the path of every state is linked
 - **No LED**: the color and hint each `service()` call returns go to `core::hint::black_box`, so evaluation is kept and no driver code is counted
 - **Multiple targets**: `thumbv6m-none-eabi` (Cortex-M0/M0+) and `thumbv7em-none-eabihf` (Cortex-M4F/M7)
 - **Production optimization**: `opt-level = "z"` with LTO enabled

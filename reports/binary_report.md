@@ -1,6 +1,6 @@
 # rgb-sequencer Memory Footprint Analysis
 
-**Generated:** Sat Dec 12 11:46:27 CET 2026  
+**Generated:** Sat Dec 12 14:44:59 CET 2026  
 **Optimization:** `opt-level = "z"`, LTO enabled
 **Cargo arguments:** `--release --no-default-features`
 
@@ -10,8 +10,8 @@ This analysis uses a minimal reference binary to measure the baseline overhead o
 
 | Target | Architecture | .text | .rodata | .data | .bss | Total Flash | Forbidden symbols |
 |--------|--------------|-------|---------|-------|------|-------------|-------------------|
-| `thumbv6m-none-eabi` | ARMv6-M, Cortex-M0/M0+ (no FPU) | 2816B | 72B | 0B | 0B | **2888B** | 0 |
-| `thumbv7em-none-eabihf` | ARMv7E-M, Cortex-M4F/M7 (with FPU) | 2304B | 72B | 0B | 0B | **2376B** | 0 |
+| `thumbv6m-none-eabi` | ARMv6-M, Cortex-M0/M0+ (no FPU) | 3456B | 72B | 0B | 0B | **3528B** | 0 |
+| `thumbv7em-none-eabihf` | ARMv7E-M, Cortex-M4F/M7 (with FPU) | 2984B | 72B | 0B | 0B | **3056B** | 0 |
 
 ---
 
@@ -21,17 +21,17 @@ This analysis uses a minimal reference binary to measure the baseline overhead o
 
 ```
    text	   data	    bss	    dec	    hex	filename
-   3080	      0	      0	   3080	    c08	minimal
+   3720	      0	      0	   3720	    e88	minimal
 
 
 Detailed sections:
 minimal  :
 section              size        addr
 .vector_table         192         0x0
-.text                2816        0xc0
-.rodata                72       0xbc0
+.text                3456        0xc0
+.rodata                72       0xe40
 .data                   0  0x20000000
-.gnu.sgstubs            0       0xc20
+.gnu.sgstubs            0       0xea0
 .bss                    0  0x20000000
 .uninit                 0  0x20000000
 .debug_abbrev        2352         0x0
@@ -41,12 +41,12 @@ section              size        addr
 .debug_str          12631         0x0
 .comment              154         0x0
 .ARM.attributes        50         0x0
-.debug_frame         1800         0x0
+.debug_frame         1868         0x0
 .debug_line         12031         0x0
 .debug_loc            109         0x0
 .debug_pubnames       489         0x0
 .debug_pubtypes        71         0x0
-Total               45868
+Total               46576
 
 
 ```
@@ -63,28 +63,28 @@ none
     Analyzing target/thumbv6m-none-eabi/release/minimal
 
 File  .text   Size         Crate Name
-0.6%  24.0%   676B       minimal minimal::test_sequence
-0.6%  23.4%   660B rgb_sequencer <rgb_sequencer::sequence::RgbSequence>::evaluate
-0.5%  19.1%   538B           std compiler_builtins::mem::memcpy
-0.3%  13.8%   390B           std compiler_builtins::int::specialized_div_rem::u32_div_rem
-0.1%   3.9%   110B           std __aeabi_memcpy8
-0.1%   3.8%   108B           std __clzsi2
-0.1%   2.6%    74B           std __aeabi_lmul
-0.0%   1.4%    40B   cortex_m_rt Reset
-0.0%   1.3%    38B rgb_sequencer rgb_sequencer::fixed::lerp_channel
-0.0%   0.8%    22B           std __aeabi_uread4
-0.0%   0.6%    18B           std __udivmodsi4
-0.0%   0.6%    16B           std __aeabi_uidivmod
-0.0%   0.5%    14B       minimal minimal::__cortex_m_rt_main
-0.0%   0.4%    10B           std __aeabi_memcpy
-0.0%   0.4%    10B           std __aeabi_uidiv
-0.0%   0.3%     8B           std core::option::unwrap_failed
-0.0%   0.3%     8B           std core::panicking::panic_bounds_check
-0.0%   0.3%     8B           std core::panicking::panic
-0.0%   0.3%     8B           std core::panicking::panic_fmt
-0.0%   0.3%     8B     [Unknown] main
-0.0%   1.0%    28B               And 5 smaller methods. Use -n N to show more.
-2.4% 100.0% 2.8KiB               .text section size, the file size is 113.5KiB
+0.9%  31.4% 1.1KiB       minimal minimal::test_sequence
+0.6%  19.1%   660B rgb_sequencer <rgb_sequencer::sequence::RgbSequence>::evaluate
+0.5%  15.6%   538B           std compiler_builtins::mem::memcpy
+0.3%  11.3%   390B           std compiler_builtins::int::specialized_div_rem::u32_div_rem
+0.2%   5.2%   180B rgb_sequencer <rgb_sequencer::sequencer::RgbSequencer<rgb_sequencer::sequence::RgbSequence<[rgb_sequencer::types::SequenceStep; 4: usize]>>>::peek
+0.1%   3.2%   110B           std __aeabi_memcpy8
+0.1%   3.1%   108B           std __clzsi2
+0.1%   2.1%    74B           std __aeabi_lmul
+0.0%   1.6%    54B rgb_sequencer <rgb_sequencer::color::Rgb>::scale
+0.0%   1.2%    40B   cortex_m_rt Reset
+0.0%   1.1%    38B rgb_sequencer rgb_sequencer::fixed::lerp_channel
+0.0%   0.6%    22B           std __aeabi_uread4
+0.0%   0.5%    18B           std __udivmodsi4
+0.0%   0.5%    16B           std __aeabi_uidivmod
+0.0%   0.4%    14B       minimal minimal::__cortex_m_rt_main
+0.0%   0.3%    10B           std __aeabi_memcpy
+0.0%   0.3%    10B           std __aeabi_uidiv
+0.0%   0.2%     8B           std core::option::unwrap_failed
+0.0%   0.2%     8B           std core::panicking::panic_bounds_check
+0.0%   0.2%     8B           std core::panicking::panic
+0.0%   1.3%    44B               And 7 smaller methods. Use -n N to show more.
+2.9% 100.0% 3.4KiB               .text section size, the file size is 114.5KiB
 ```
 
 ---
@@ -95,32 +95,32 @@ File  .text   Size         Crate Name
 
 ```
    text	   data	    bss	    dec	    hex	filename
-   3400	      0	      0	   3400	    d48	minimal
+   4080	      0	      0	   4080	    ff0	minimal
 
 
 Detailed sections:
 minimal  :
 section             size        addr
 .vector_table       1024         0x0
-.text               2304       0x400
-.rodata               72       0xd00
+.text               2984       0x400
+.rodata               72       0xfa8
 .data                  0  0x20000000
-.gnu.sgstubs           0       0xd60
+.gnu.sgstubs           0      0x1000
 .bss                   0  0x20000000
 .uninit                0  0x20000000
-.debug_abbrev        967         0x0
-.debug_info         6125         0x0
-.debug_aranges       408         0x0
+.debug_abbrev       1062         0x0
+.debug_info         6274         0x0
+.debug_aranges       440         0x0
 .debug_ranges       1352         0x0
-.debug_str          6772         0x0
+.debug_str          6920         0x0
 .comment             154         0x0
 .ARM.attributes       58         0x0
-.debug_frame        1160         0x0
-.debug_line         4792         0x0
+.debug_frame        1256         0x0
+.debug_line         5010         0x0
 .debug_loc           109         0x0
 .debug_pubnames      702         0x0
 .debug_pubtypes       71         0x0
-Total              26070
+Total              27488
 
 
 ```
@@ -137,25 +137,27 @@ none
     Analyzing target/thumbv7em-none-eabihf/release/minimal
 
 File  .text   Size         Crate Name
-0.7%  28.6%   660B           std compiler_builtins::mem::memcpy
-0.7%  27.4%   632B       minimal minimal::test_sequence
-0.7%  26.9%   620B rgb_sequencer <rgb_sequencer::sequence::RgbSequence>::evaluate
-0.2%   7.1%   164B           std __aeabi_memcpy8
-0.1%   2.7%    62B   cortex_m_rt Reset
-0.0%   1.6%    38B rgb_sequencer rgb_sequencer::fixed::lerp_channel
-0.0%   0.8%    18B     [Unknown] OUTLINED_FUNCTION_0
-0.0%   0.6%    14B       minimal minimal::__cortex_m_rt_main
+1.1%  36.3% 1.1KiB       minimal minimal::test_sequence
+0.7%  22.1%   660B           std compiler_builtins::mem::memcpy
+0.6%  20.8%   620B rgb_sequencer <rgb_sequencer::sequence::RgbSequence>::evaluate
+0.2%   5.9%   176B rgb_sequencer <rgb_sequencer::sequencer::RgbSequencer<rgb_sequencer::sequence::RgbSequence<[rgb_sequencer::types::SequenceStep; 4: usize]>>>::peek
+0.2%   5.5%   164B           std __aeabi_memcpy8
+0.1%   2.1%    62B   cortex_m_rt Reset
+0.1%   1.9%    56B rgb_sequencer <rgb_sequencer::color::Rgb>::scale
+0.0%   1.3%    38B rgb_sequencer rgb_sequencer::fixed::lerp_channel
+0.0%   0.5%    14B       minimal minimal::__cortex_m_rt_main
+0.0%   0.4%    12B           std __aeabi_memcpy
 0.0%   0.3%     8B           std core::option::unwrap_failed
 0.0%   0.3%     8B           std core::panicking::panic_bounds_check
 0.0%   0.3%     8B           std core::panicking::panic
 0.0%   0.3%     8B           std core::panicking::panic_fmt
 0.0%   0.3%     8B     [Unknown] main
-0.0%   0.3%     6B   cortex_m_rt HardFault_
-0.0%   0.3%     6B    panic_halt __rustc::rust_begin_unwind
-0.0%   0.3%     6B   cortex_m_rt DefaultPreInit
-0.0%   0.3%     6B   cortex_m_rt DefaultHandler_
-0.0%   0.2%     4B      cortex_m __nop
-2.4% 100.0% 2.2KiB               .text section size, the file size is 93.1KiB
+0.0%   0.2%     6B   cortex_m_rt HardFault_
+0.0%   0.2%     6B    panic_halt __rustc::rust_begin_unwind
+0.0%   0.2%     6B   cortex_m_rt DefaultPreInit
+0.0%   0.2%     6B   cortex_m_rt DefaultHandler_
+0.0%   0.1%     4B      cortex_m __nop
+3.1% 100.0% 2.9KiB               .text section size, the file size is 94.9KiB
 ```
 
 ---
@@ -171,11 +173,11 @@ A 4-step finite sequence (Red → Green → Blue → White), built at run time a
 - Linear and Step transitions
 - `start_color` and `landing_color`
 - Finite loop count (3 iterations)
-- All API methods exercised: load, load_owned, start, service, pause, resume, restart, state, clear
+- All API methods exercised: load, load_owned, start, service, peek, pause, resume, restart, stop, state, clear, set_brightness
 
-A 2-step endless sequence (EaseInOut and Linear), built at compile time into a `static` and borrowed by a second sequencer, started and serviced, so the loop-position path is linked. The static is in `.rodata`, so `.data` stays at 0 B: the sequence costs no RAM and no start-up copy.
+A 2-step endless sequence (EaseInOut and Linear), built at compile time into a `static` and borrowed by a second sequencer, started and serviced, so the loop-position path is linked, and then sent an action through `handle_action`. The static is in `.rodata`, so `.data` stays at 0 B: the sequence costs no RAM and no start-up copy.
 
-There is no LED: the color and hint each `service()` call returns go to `core::hint::black_box`, so the optimizer cannot discard the evaluation. The clock reading is a `u64` of milliseconds returned through `core::hint::black_box`, so the optimizer cannot evaluate the sequences at compile time.
+There is no LED: the color and hint each `service()` call returns go to `core::hint::black_box`, so the optimizer cannot discard the evaluation. The clock reading is a `u64` of milliseconds returned through `core::hint::black_box`, so the optimizer cannot evaluate the sequences at compile time. The brightness and the action pass through it too, so the scaling and every action are linked, and so does each sequencer before `service()`, as in a main loop, so the path of every state is linked rather than only the one the calls before it leave.
 
 ### Binary Sections
 
