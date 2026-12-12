@@ -3,10 +3,9 @@ use embassy_futures::select::{Either, select};
 use embassy_stm32::peripherals::{TIM1, TIM3};
 use embassy_stm32::timer::simple_pwm::SimplePwm;
 use embassy_time::{Duration, Instant, Timer};
-use heapless::Vec;
 use rgb_sequencer::{Rgb, RgbSequenceBuf, RgbSequencer, ServiceTiming};
 
-use crate::types::{ExtendedCommand, LedId, RGB_COMMAND_CHANNEL};
+use crate::types::{ExtendedCommand, RGB_COMMAND_CHANNEL};
 
 // ============================================================================
 // PWM-based RGB LED implementation for Embassy
@@ -42,6 +41,9 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> EmbassyPwmRgbLed<'d, 
     }
 
     /// Writes a color to the LED
+    ///
+    /// A duty write is a register store, and rewriting an unchanged duty has no visible
+    /// effect, so the task writes every color rather than skipping the ones that repeat.
     pub fn set_color(&mut self, color: Rgb) {
         let red_duty = self.channel_to_duty(color.r);
         let green_duty = self.channel_to_duty(color.g);
@@ -54,109 +56,12 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> EmbassyPwmRgbLed<'d, 
 }
 
 // ============================================================================
-// Enum to unify different LED types
-// ============================================================================
-
-/// Enum that can hold either TIM1 or TIM3 based LED.
-///
-/// This is the key to storing LEDs with different timer types
-/// in the same collection without heap allocation!
-pub enum AnyLed<'d> {
-    Tim1(EmbassyPwmRgbLed<'d, TIM1>),
-    Tim3(EmbassyPwmRgbLed<'d, TIM3>),
-}
-
-impl<'d> AnyLed<'d> {
-    /// Writes a color to the LED, whichever timer drives it
-    pub fn set_color(&mut self, color: Rgb) {
-        match self {
-            AnyLed::Tim1(led) => led.set_color(color),
-            AnyLed::Tim3(led) => led.set_color(color),
-        }
-    }
-}
-
-// ============================================================================
-// Heterogeneous Collection with Individual LED Control
-// ============================================================================
-
-/// Collection of LEDs with different types (TIM1 and TIM3), each with its sequencer.
-///
-/// All entries have the same type: (AnyLed, RgbSequencer<RgbSequenceBuf<1>>)
-/// This allows them to be stored in a Vec and accessed individually by index,
-/// while maintaining zero-cost abstraction. Each sequencer borrows static sequences
-/// and owns the one-step transitions built at run time.
-struct SequencerCollection<'t, const CAPACITY: usize> {
-    sequencers: Vec<(AnyLed<'t>, RgbSequencer<RgbSequenceBuf<1>>), CAPACITY>,
-}
-
-impl<'t, const CAPACITY: usize> SequencerCollection<'t, CAPACITY> {
-    /// Create a new empty collection
-    fn new() -> Self {
-        Self {
-            sequencers: Vec::new(),
-        }
-    }
-
-    /// Add a TIM1-based LED to the collection
-    fn push_tim1(&mut self, led: EmbassyPwmRgbLed<'t, TIM1>) -> Result<usize, ()> {
-        let any_led = AnyLed::Tim1(led);
-        let sequencer = RgbSequencer::with_storage();
-        self.sequencers.push((any_led, sequencer)).map_err(|_| ())?;
-        Ok(self.sequencers.len() - 1)
-    }
-
-    /// Add a TIM3-based LED to the collection
-    fn push_tim3(&mut self, led: EmbassyPwmRgbLed<'t, TIM3>) -> Result<usize, ()> {
-        let any_led = AnyLed::Tim3(led);
-        let sequencer = RgbSequencer::with_storage();
-        self.sequencers.push((any_led, sequencer)).map_err(|_| ())?;
-        Ok(self.sequencers.len() - 1)
-    }
-
-    /// Get a mutable reference to a sequencer by LED ID
-    fn get_mut(&mut self, led_id: LedId) -> Option<&mut RgbSequencer<RgbSequenceBuf<1>>> {
-        let index = match led_id {
-            LedId::Led1 => 0,
-            LedId::Led2 => 1,
-        };
-        self.sequencers
-            .get_mut(index)
-            .map(|(_led, sequencer)| sequencer)
-    }
-
-    /// Service all running sequencers, write their colors to their LEDs, and return
-    /// the most urgent timing
-    ///
-    /// Every sequencer is serviced with the same `now`, so they stay on one timeline.
-    fn service_all(&mut self, now: u64) -> ServiceTiming {
-        let mut result = ServiceTiming::Forever;
-
-        for (led, sequencer) in self.sequencers.iter_mut() {
-            if !sequencer.is_running() {
-                continue;
-            }
-
-            let (color, timing) = sequencer.service(now);
-            led.set_color(color);
-            result = result.min(timing);
-            if timing == ServiceTiming::Forever {
-                info!("Sequence completed");
-            }
-        }
-
-        result
-    }
-
-    /// Get number of LEDs in collection
-    fn _len(&self) -> usize {
-        self.sequencers.len()
-    }
-}
-
-// ============================================================================
 // RGB Task
 // ============================================================================
+
+/// Borrows the static sequences, and owns the one-step transitions built from captured
+/// colors
+type Sequencer = RgbSequencer<RgbSequenceBuf<1>>;
 
 #[embassy_executor::task]
 pub async fn rgb_task(
@@ -167,76 +72,68 @@ pub async fn rgb_task(
 ) {
     info!("RGB task started");
 
-    // Create LED wrappers (common anode = true)
-    let led_tim3 = EmbassyPwmRgbLed::new(pwm_tim3, max_duty_tim3, true);
-    let led_tim1 = EmbassyPwmRgbLed::new(pwm_tim1, max_duty_tim1, true);
-
-    // Create collection that can hold up to 4 LEDs
-    let mut collection: SequencerCollection<4> = SequencerCollection::new();
-
-    // Add LEDs to collection in order: LED1 (TIM3), LED2 (TIM1)
-    collection.push_tim3(led_tim3).unwrap();
-    collection.push_tim1(led_tim1).unwrap();
-
-    info!("Collection created with 2 LEDs");
+    // The two LEDs have different types, one per timer, so each is written by name. A
+    // sequencer's type does not depend on its LED, so the sequencers share an array that
+    // commands index by LED ID.
+    let mut led_1 = EmbassyPwmRgbLed::new(pwm_tim3, max_duty_tim3, true);
+    let mut led_2 = EmbassyPwmRgbLed::new(pwm_tim1, max_duty_tim1, true);
+    let mut sequencers = [Sequencer::with_storage(), Sequencer::with_storage()];
 
     // Start with a short delay, will be updated after first service
     let mut next_service_delay = Duration::from_millis(16);
 
     loop {
         // Wait for either a command or the next service time
-        match select(
+        let event = select(
             RGB_COMMAND_CHANNEL.receive(),
             Timer::after(next_service_delay),
         )
-        .await
-        {
-            Either::First(command) => {
-                let now = Instant::now().as_millis();
-                handle_command(command, &mut collection, now);
+        .await;
 
-                // Recalculate next service delay after command
-                next_service_delay = service_and_get_delay(&mut collection, now);
-            }
-            Either::Second(_) => {
-                // Time to service the sequencers
-                let now = Instant::now().as_millis();
-                next_service_delay = service_and_get_delay(&mut collection, now);
-            }
+        // One clock reading per pass, shared by the command and both LEDs, so they stay
+        // on one timeline
+        let now = Instant::now().as_millis();
+
+        if let Either::First(command) = event {
+            handle_command(command, &mut sequencers, now);
         }
+
+        // Service both, so a command shows on its LED without waiting
+        let [sequencer_1, sequencer_2] = &mut sequencers;
+
+        let (color_1, timing_1) = sequencer_1.service(now);
+        led_1.set_color(color_1);
+
+        let (color_2, timing_2) = sequencer_2.service(now);
+        led_2.set_color(color_2);
+
+        // Come back when the more urgent of the two needs it
+        next_service_delay = delay_for(timing_1.min(timing_2));
     }
 }
 
 /// Handle incoming commands using the library's handle_action method
-fn handle_command(command: ExtendedCommand, collection: &mut SequencerCollection<4>, now: u64) {
+fn handle_command(command: ExtendedCommand, sequencers: &mut [Sequencer; 2], now: u64) {
     match command {
         ExtendedCommand::Sequencer(cmd) => {
             info!("Handling sequencer command for {:?}", cmd.led_id);
-            if let Some(sequencer) = collection.get_mut(cmd.led_id) {
-                // Use the library's handle_action method!
-                if let Err(e) = sequencer.handle_action(cmd.action, now) {
-                    info!("Action error on {:?}: {:?}", cmd.led_id, e);
-                }
-            } else {
-                info!("Invalid LED ID: {:?}", cmd.led_id);
+            let sequencer = &mut sequencers[cmd.led_id.index()];
+            if let Err(e) = sequencer.handle_action(cmd.action, now) {
+                info!("Action error on {:?}: {:?}", cmd.led_id, e);
             }
         }
         ExtendedCommand::GetColor { led_id, response } => {
-            if let Some(sequencer) = collection.get_mut(led_id) {
-                let color = sequencer.peek(now).0;
-                let (r, g, b) = color.to_u8();
-                info!("Color query for {:?}: R={} G={} B={}", led_id, r, g, b);
-                response.signal(color);
-            } else {
-                info!("Invalid LED ID: {:?}", led_id);
-            }
+            let color = sequencers[led_id.index()].peek(now).0;
+            let (r, g, b) = color.to_u8();
+            info!("Color query for {:?}: R={} G={} B={}", led_id, r, g, b);
+            response.signal(color);
         }
     }
 }
 
-/// Service all sequencers and return the appropriate delay.
-fn service_and_get_delay(collection: &mut SequencerCollection<4>, now: u64) -> Duration {
-    match collection.service_all(now) {
+/// How long to wait before servicing again, unless a command arrives first.
+fn delay_for(timing: ServiceTiming) -> Duration {
+    match timing {
         ServiceTiming::Continuous => {
             // Continuous animation - service at ~60fps
             Duration::from_millis(16)
@@ -246,7 +143,7 @@ fn service_and_get_delay(collection: &mut SequencerCollection<4>, now: u64) -> D
             Duration::from_millis(delay.get().into())
         }
         ServiceTiming::Forever => {
-            // All sequences complete - wait indefinitely
+            // Nothing changes until the next command, which ends the wait early
             Duration::from_secs(3600)
         }
     }

@@ -1,7 +1,7 @@
 use embedded_hal::pwm::SetDutyCycle;
 use rgb_sequencer::Rgb;
 
-/// RGB LED implementation for PWM-controlled LEDs
+/// An RGB LED on three PWM channels
 ///
 /// Writes the colors the sequencer returns as PWM duty cycles, handling common
 /// anode/cathode logic.
@@ -59,6 +59,9 @@ where
     }
 
     /// Writes a color to the LED
+    ///
+    /// A duty write is a register store, and rewriting an unchanged duty has no visible
+    /// effect, so callers write every color rather than skipping the ones that repeat.
     pub fn set_color(&mut self, color: Rgb) {
         // Convert 0..=65535 channel values to duty cycles
         let _ = self.red.set_duty_cycle(self.channel_to_duty(color.r));

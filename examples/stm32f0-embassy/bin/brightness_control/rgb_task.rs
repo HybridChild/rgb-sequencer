@@ -2,7 +2,7 @@ use defmt::info;
 use embassy_futures::select::{Either, select};
 use embassy_stm32::peripherals::TIM3;
 use embassy_stm32::timer::simple_pwm::SimplePwm;
-use embassy_time::{Instant, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use rgb_sequencer::{
     LoopCount, Rgb, RgbSequenceBuf, RgbSequencer, SequenceBuilder, ServiceTiming, TransitionStyle,
     colors::{degrees, hue},
@@ -44,6 +44,9 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> EmbassyPwmRgbLed<'d, 
     }
 
     /// Writes a color to the LED
+    ///
+    /// A duty write is a register store, and rewriting an unchanged duty has no visible
+    /// effect, so the task writes every color rather than skipping the ones that repeat.
     pub fn set_color(&mut self, color: Rgb) {
         let red_duty = self.channel_to_duty(color.r);
         let green_duty = self.channel_to_duty(color.g);
@@ -88,17 +91,22 @@ pub async fn rgb_task(pwm: SimplePwm<'static, TIM3>, max_duty: u32) {
 
     info!("RGB task ready - running rainbow sequence");
 
+    // Start with a short delay, will be updated after first service
+    let mut next_service_delay = Duration::from_millis(16);
+
     loop {
-        // Select between receiving commands and servicing the sequencer
+        // Wait for either a command or the next service time
         match select(
             RGB_COMMAND_CHANNEL.receive(),
-            Timer::after_millis(16), // ~60 FPS
+            Timer::after(next_service_delay),
         )
         .await
         {
             Either::First(command) => {
+                let now = Instant::now().as_millis();
+
                 // Handle command using built-in dispatcher
-                match sequencer.handle_action(command.action, Instant::now().as_millis()) {
+                match sequencer.handle_action(command.action, now) {
                     Ok(_) => {
                         info!("Command handled successfully");
                     }
@@ -106,28 +114,33 @@ pub async fn rgb_task(pwm: SimplePwm<'static, TIM3>, max_duty: u32) {
                         info!("Command error: {:?}", e);
                     }
                 }
+
+                // Service at once, so a new brightness shows on the LED without waiting
+                next_service_delay = service_and_get_delay(&mut sequencer, &mut led, now);
             }
             Either::Second(_) => {
-                // Service the sequencer and write its color to the LED
-                if sequencer.is_running() {
-                    let (color, timing) = sequencer.service(Instant::now().as_millis());
-                    led.set_color(color);
-
-                    match timing {
-                        ServiceTiming::Continuous => {
-                            // Continue at current frame rate
-                        }
-                        ServiceTiming::Delay(delay) => {
-                            // Could optimize by sleeping for the delay,
-                            // but we keep it simple at 60 FPS for demo
-                            let _ = delay;
-                        }
-                        ServiceTiming::Forever => {
-                            info!("Sequence completed");
-                        }
-                    }
-                }
+                // Time to service the sequencer
+                let now = Instant::now().as_millis();
+                next_service_delay = service_and_get_delay(&mut sequencer, &mut led, now);
             }
         }
+    }
+}
+
+/// Service the sequencer, write its color to the LED, and return how long to wait before
+/// servicing again, unless a command arrives first.
+fn service_and_get_delay(
+    sequencer: &mut RgbSequencer,
+    led: &mut EmbassyPwmRgbLed<TIM3>,
+    now: u64,
+) -> Duration {
+    let (color, timing) = sequencer.service(now);
+    led.set_color(color);
+
+    match timing {
+        ServiceTiming::Continuous => Duration::from_millis(16),
+        ServiceTiming::Delay(delay) => Duration::from_millis(delay.get().into()),
+        // Nothing changes until the next command, which ends the wait early
+        ServiceTiming::Forever => Duration::from_secs(3600),
     }
 }

@@ -17,7 +17,7 @@ Async examples for STM32F NUCLEO-F072RB using Embassy runtime and async tasks.
 
 **Examples:**
 - `mode_switcher` - Single-LED with 4 sequences (rainbow, police, flame, breathing)
-- `rainbow_capture` - Multi-LED heterogeneous collection with enum wrapper pattern
+- `rainbow_capture` - Multi-LED color capture through commands, with one array of sequencers for LEDs of different types
 - `transition_styles` - Single-LED demonstrating all 5 TransitionStyle variants
 - `brightness_control` - Single-LED demonstrating global brightness control
 

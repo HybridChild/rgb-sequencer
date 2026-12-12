@@ -8,9 +8,6 @@ use crate::button::ButtonDebouncer;
 use crate::hardware_setup::{HardwareContext, Led1};
 use crate::sequences::{BREATHING, FLAME, POLICE, RAINBOW};
 
-/// Type alias for the sequencer, which borrows the static sequences
-type Sequencer = RgbSequencer;
-
 /// Operating modes for the RGB LED
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -39,7 +36,8 @@ impl Mode {
 /// Application state containing all runtime data
 pub struct AppState {
     led: Led1,
-    sequencer: Sequencer,
+    /// Borrows the static sequence for the current mode
+    sequencer: RgbSequencer,
     button: crate::hardware_setup::Button,
     onboard_led: crate::hardware_setup::OnboardLed,
     button_debouncer: ButtonDebouncer,
@@ -119,13 +117,9 @@ impl AppState {
 
     /// Service sequencer, write its color to the LED, and return timing
     fn service_sequencer(&mut self, now: u64) -> ServiceTiming {
-        if self.sequencer.is_running() {
-            let (color, timing) = self.sequencer.service(now);
-            self.led.set_color(color);
-            timing
-        } else {
-            ServiceTiming::Forever
-        }
+        let (color, timing) = self.sequencer.service(now);
+        self.led.set_color(color);
+        timing
     }
 
     /// Check for button press and handle it
@@ -149,7 +143,7 @@ impl AppState {
                 cortex_m::asm::wfi();
             }
             ServiceTiming::Forever => {
-                // RGB LED paused or completed - just sleep and let interrupts wake us
+                // Nothing changes until a button press - sleep until the next interrupt
                 cortex_m::asm::wfi();
             }
         }
