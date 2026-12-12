@@ -260,7 +260,7 @@ RAM on `thumbv6m-none-eabi`. A borrowing sequencer costs a reference, and an own
 - `elapsed_ms` while paused reports the paused position, where playback will resume. It and `current_position` return `None` once the sequencer is `Complete`.
 - A pause long enough to overflow the old instant type no longer makes `resume` jump forward. Clock arithmetic wraps, so no value of `now` can make a call panic.
 - The binary analyzer fails if a 64-bit divide or soft-float routine is linked, and CI builds the benchmarks. Tool reports are tracked in `reports/`.
-- `examples/rp-pico` no longer depends on `fugit`.
+- `examples/rp-pico` no longer depends on `fugit`, nor on a second `rp2040-hal` beside the one `rp-pico` brings.
 - The library no longer depends on `heapless`.
 - The examples build their constant sequences as `static`s, and the Embassy examples send references to them through their channels.
 - The examples write the color `service()` returns, servicing in every state, and `stm32f0-embassy` no longer depends on `heapless`.
