@@ -129,13 +129,28 @@ RAM on `thumbv6m-none-eabi`. A borrowing sequencer costs a reference, and an own
       .build()?;
   ```
 
-- **`RgbSequence<N>`** is `RgbSequenceBuf<N>`. `RgbSequence` is the same struct without the capacity, taken as `&RgbSequence` by everything that plays a sequence, and `current_sequence()` returns `Option<&RgbSequence>`. `from_function` and `solid` are `const fn` on `RgbSequenceBuf<N>`.
+- **`RgbSequence<N>`** is `RgbSequenceBuf<N>`. `RgbSequence` is the same struct without the capacity, taken as `&RgbSequence` by everything that plays a sequence, and `current_sequence()` returns `Option<&RgbSequence>`. `from_function` is a `const fn` on `RgbSequenceBuf<N>`.
 
   ```rust
   // Before
   let breathing = RgbSequence::<0>::from_function(WHITE, breathe, continuous);
   // After
   static BREATHING: RgbSequenceBuf<0> = RgbSequenceBuf::from_function(WHITE, breathe, continuous);
+  ```
+
+- **`RgbSequence::solid()`** is removed. A solid color is a one-step sequence from the builder.
+
+  ```rust
+  // Before
+  let sequence = RgbSequence8::solid(RED)?;
+  // After, at compile time
+  static SEQUENCE: RgbSequenceBuf<1> = SequenceBuilder::new()
+      .step(RED, 0, TransitionStyle::Step)
+      .build_const();
+  // After, at run time
+  let sequence: RgbSequenceBuf<8> = SequenceBuilder::new()
+      .step(color, 0, TransitionStyle::Step)
+      .build()?;
   ```
 
 - **Step durations** are `u32` milliseconds.
