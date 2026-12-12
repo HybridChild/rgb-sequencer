@@ -21,7 +21,7 @@ The analysis uses `minimal/` - a bare-bones embedded binary with:
 - **All API methods exercised**: `load`, `load_owned`, `start`, `service`, `pause`, `resume`, `restart`, `state`, `clear`
 - **A 2-step endless sequence**, built at compile time into a `static`, borrowed by a second sequencer and serviced so the loop-position path is linked
 - **An opaque clock**: each `now` is a `u64` of milliseconds passed through `core::hint::black_box`, so LTO cannot evaluate the sequences at compile time
-- **A zero-size `RgbLed` stub** to isolate library overhead
+- **No LED**: the color and hint each `service()` call returns go to `core::hint::black_box`, so evaluation is kept and no driver code is counted
 - **Multiple targets**: `thumbv6m-none-eabi` (Cortex-M0/M0+) and `thumbv7em-none-eabihf` (Cortex-M4F/M7)
 - **Production optimization**: `opt-level = "z"` with LTO enabled
 
@@ -48,7 +48,7 @@ The generated `reports/binary_report.md` contains:
 
 ## Understanding Your Total Cost
 
-The analysis measures **rgb-sequencer's baseline overhead** using minimal stub implementations. Your actual binary will include:
+The analysis measures **rgb-sequencer's baseline overhead**, with no LED driver and no clock. Your actual binary will include:
 
 **Measured baseline** (from `reports/binary_report.md`)
 - Library code (sequencer logic, builder)
@@ -56,7 +56,7 @@ The analysis measures **rgb-sequencer's baseline overhead** using minimal stub i
 - Minimal test sequence
 
 **Your additions** (not measured):
-- `RgbLed` trait implementation: PWM/SPI drivers
+- Writing the color to your LED: PWM/SPI drivers
 - Reading the clock: your platform's timer or time driver
 - Your sequence data: Additional sequencers and sequences
 
