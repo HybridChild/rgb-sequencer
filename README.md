@@ -46,7 +46,7 @@ struct MyLed {
 impl MyLed {
     fn set_color(&mut self, color: Rgb) {
         // Channels are 0..=65535. Scale to your hardware's format:
-        //   PWM:    (color.r as u32 * max_duty as u32 / 65535) as u16
+        //   PWM:    ((color.r as u32 * (max_duty as u32 + 1)) >> 16) as u16
         //   8-bit:  let (r, g, b) = color.to_u8();
     }
 }
@@ -97,20 +97,7 @@ loop {
 
 ## Colors
 
-Colors are `Rgb`, three `u16` channels running `0..=65535`:
-
-```rust
-use rgb_sequencer::{Rgb, RED};
-
-let orange = Rgb::from_u8(255, 128, 0);  // const-friendly, 255 maps to 65535 exactly
-let half    = RED.scale(32768);          // 50% brightness - scale factor, 65535 = unchanged
-let blend   = RED.lerp(orange, 16384);   // 50% toward orange - Q0.15 factor, 32768 = fully orange
-let (r, g, b) = orange.to_u8();          // for WS2812 and other 8-bit drivers
-```
-
-Sixteen bits per channel is both a normalized value and a natural 16-bit PWM duty, so most hardware needs only a multiply and a shift. Interpolation happens at full 16-bit precision, so slow fades show no banding on 8-bit hardware.
-
-Two scales are in play above, and they are not interchangeable. Channel values and scaling factors run to 65535, so `scale` takes a factor where 65535 leaves a color unchanged. Interpolation factors are Q0.15 and run to 32768, which is why `lerp` reaches its target at 32768 rather than 65535 — squaring a Q0.15 value keeps the easing curves inside a `u32`.
+Colors are `Rgb`, three `u16` channels running `0..=65535`. `Rgb::from_u8(255, 128, 0)` builds one from 8-bit values, and `to_u8()` converts back for 8-bit drivers such as the WS2812. [FEATURES.md](docs/FEATURES.md#colors) covers scaling, blending, HSV and the predefined colors.
 
 ## Performance
 
@@ -138,7 +125,7 @@ Flash used by the library, measured with [binary-analyzer](tools/binary-analyzer
 | `thumbv6m-none-eabi` (Cortex-M0/M0+, no FPU) | 2888 B |
 | `thumbv7em-none-eabihf` (Cortex-M4F/M7, FPU) | 2376 B |
 
-The reference binary drives a finite sequence built at run time and an endless one built at compile time through every API method, with the clock reading hidden from the optimizer. Neither target links a soft-float routine or a 64-bit divide. Full report, with a per-symbol breakdown, in [binary_report.md](reports/binary_report.md).
+The reference binary drives a finite sequence built at run time and an endless one built at compile time through loading, starting, pausing, resuming, restarting and clearing, with the clock reading hidden from the optimizer. Neither target links a soft-float routine or a 64-bit divide. Full report, with a per-symbol breakdown, in [binary_report.md](reports/binary_report.md).
 
 ### Timing
 
