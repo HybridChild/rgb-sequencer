@@ -1,6 +1,6 @@
 # RGB Sequencer Memory Footprint Analysis
 
-**Generated:** 2026-12-01 07:05:01  
+**Generated:** 2026-12-12 11:46:49  
 **Architecture:** 64-bit host
 
 ## Component Sizes
@@ -16,14 +16,6 @@
 | Color function pointer | 8 B |
 | Timing function pointer | 8 B |
 | `&'static RgbSequence` | 16 B |
-
-## LED Implementation Sizes
-
-| Implementation | Size | Description |
-|----------------|------|-------------|
-| Small | 3 B | Minimal GPIO (3× u8 pins) |
-| Medium | 16 B | PWM (3× u32 channels + u16 duty) |
-| Large | 44 B | Complex (PWM + gamma table + calibration) |
 
 ## Sequence Memory Usage
 
@@ -42,45 +34,23 @@ A sequence built into a `static` occupies this much flash and no RAM. Function-b
 
 ## Sequencer Memory Usage
 
-A sequencer that only borrows holds a reference to a `static` sequence. One that owns has room for a sequence of up to `N` steps. Sequencer overhead includes the LED, the playback state with its clock value, the color, epsilon and brightness, and the slot that holds the sequence or the reference.
+A sequencer that only borrows holds a reference to a `static` sequence. One that owns has room for a sequence of up to `N` steps. Sequencer overhead covers the playback state with its clock value, the brightness, and the slot that holds the sequence or the reference.
 
-### `RgbSequencer<L>`, borrowing
+### `RgbSequencer`, borrowing
 
-| LED | Total Size |
-|-----|------------|
-| Small | 48 B |
-| Medium | 64 B |
-| Large | 88 B |
+| Total Size |
+|------------|
+| 40 B |
 
-### `RgbSequencer<Small, RgbSequenceBuf<N>>`, owning
+### `RgbSequencer<RgbSequenceBuf<N>>`, owning
 
 | Capacity | Total Size | Sequence Size | Sequencer OH |
 |----------|------------|---------------|--------------|
-| 4 | 136 B | 104 B | 32 B |
-| 8 | 184 B | 152 B | 32 B |
-| 16 | 280 B | 248 B | 32 B |
-| 32 | 472 B | 440 B | 32 B |
-| 64 | 856 B | 824 B | 32 B |
-
-### `RgbSequencer<Medium, RgbSequenceBuf<N>>`, owning
-
-| Capacity | Total Size | Sequence Size | Sequencer OH |
-|----------|------------|---------------|--------------|
-| 4 | 152 B | 104 B | 48 B |
-| 8 | 200 B | 152 B | 48 B |
-| 16 | 296 B | 248 B | 48 B |
-| 32 | 488 B | 440 B | 48 B |
-| 64 | 872 B | 824 B | 48 B |
-
-### `RgbSequencer<Large, RgbSequenceBuf<N>>`, owning
-
-| Capacity | Total Size | Sequence Size | Sequencer OH |
-|----------|------------|---------------|--------------|
-| 4 | 176 B | 104 B | 72 B |
-| 8 | 224 B | 152 B | 72 B |
-| 16 | 320 B | 248 B | 72 B |
-| 32 | 512 B | 440 B | 72 B |
-| 64 | 896 B | 824 B | 72 B |
+| 4 | 128 B | 104 B | 24 B |
+| 8 | 176 B | 152 B | 24 B |
+| 16 | 272 B | 248 B | 24 B |
+| 32 | 464 B | 440 B | 24 B |
+| 64 | 848 B | 824 B | 24 B |
 
 ## Command Memory Usage
 
@@ -98,8 +68,7 @@ An action that borrows carries a reference; one for owning sequencers has room f
 - A sequence built into a `static` and borrowed costs no RAM; the sequencer and each action hold a reference
 - An owning sequencer, and each action for one, carries a whole sequence of its capacity
 - Sequence overhead is constant regardless of capacity
-- Sequencer adds fixed overhead for LED + state tracking
-- LED implementation size directly affects total sequencer size
+- A sequencer adds a fixed overhead for its playback state and brightness
 
 ## Architecture Note
 

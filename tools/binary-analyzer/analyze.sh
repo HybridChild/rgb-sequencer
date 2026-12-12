@@ -288,7 +288,7 @@ A 4-step finite sequence (Red → Green → Blue → White), built at run time a
 
 A 2-step endless sequence (EaseInOut and Linear), built at compile time into a \`static\` and borrowed by a second sequencer, started and serviced, so the loop-position path is linked. The static is in \`.rodata\`, so \`.data\` stays at 0 B: the sequence costs no RAM and no start-up copy.
 
-The LED is a zero-size stub. The clock reading is a \`u64\` of milliseconds returned through \`core::hint::black_box\`, so the optimizer cannot evaluate the sequences at compile time.
+There is no LED: the color and hint each \`service()\` call returns go to \`core::hint::black_box\`, so the optimizer cannot discard the evaluation. The clock reading is a \`u64\` of milliseconds returned through \`core::hint::black_box\`, so the optimizer cannot evaluate the sequences at compile time.
 
 ### Binary Sections
 
@@ -308,11 +308,11 @@ The LED is a zero-size stub. The clock reading is a \`u64\` of milliseconds retu
 
 **rgb_sequencer crate symbols** - Library code:
 - \`RgbSequence::evaluate\` - Playback, one copy whatever the sequences' capacities
-- \`RgbSequencer::service\` - State machine and LED update, often inlined into the caller
+- \`RgbSequencer::service\` - State machine and brightness, often inlined into the caller
 - \`SequenceBuilder\` - Construction at run time; a sequence built at compile time adds no code, only its steps in \`.rodata\`
 
 **Your binary size** = Measured baseline + your implementations + your sequence data:
-- \`RgbLed\` trait: PWM/SPI drivers
+- Writing the color to your LED: PWM/SPI drivers
 - Reading the clock
 - Additional sequencers and sequences
 

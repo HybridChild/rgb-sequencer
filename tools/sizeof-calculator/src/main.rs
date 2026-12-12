@@ -2,8 +2,8 @@
 //!
 //! This utility calculates and displays the exact memory footprint of RGB sequences,
 //! RgbSequencer instances and commands with different configurations. Run it to
-//! understand the memory implications of borrowing or owning sequences, of sequence
-//! capacity, and of your LED implementation.
+//! understand the memory implications of borrowing or owning sequences, and of sequence
+//! capacity.
 //!
 //! Usage:
 //!   cd tools/sizeof-calculator
@@ -17,38 +17,6 @@ use rgb_sequencer::{
 use std::fs::File;
 use std::io::Write;
 use std::mem::size_of;
-
-// ============================================================================
-// Mock LED Types (representing different implementation sizes)
-// ============================================================================
-
-// Small LED - minimal GPIO implementation
-#[repr(C)]
-struct SmallLed {
-    _pin_r: u8,
-    _pin_g: u8,
-    _pin_b: u8,
-}
-
-// Medium LED - typical PWM implementation
-#[repr(C)]
-struct MediumLed {
-    _pwm_r: u32,
-    _pwm_g: u32,
-    _pwm_b: u32,
-    _max_duty: u16,
-}
-
-// Large LED - complex driver with state
-#[repr(C)]
-struct LargeLed {
-    _pwm_r: u32,
-    _pwm_g: u32,
-    _pwm_b: u32,
-    _max_duty: u16,
-    _gamma_table: [u8; 16],
-    _calibration: [f32; 3],
-}
 
 // ============================================================================
 // Report Generation Functions
@@ -100,30 +68,6 @@ fn write_component_sizes(f: &mut File) -> std::io::Result<()> {
         f,
         "| `&'static RgbSequence` | {} B |",
         size_of::<&'static RgbSequence>()
-    )?;
-    writeln!(f)?;
-    Ok(())
-}
-
-fn write_led_sizes(f: &mut File) -> std::io::Result<()> {
-    writeln!(f, "## LED Implementation Sizes")?;
-    writeln!(f)?;
-    writeln!(f, "| Implementation | Size | Description |")?;
-    writeln!(f, "|----------------|------|-------------|")?;
-    writeln!(
-        f,
-        "| Small | {} B | Minimal GPIO (3× u8 pins) |",
-        size_of::<SmallLed>()
-    )?;
-    writeln!(
-        f,
-        "| Medium | {} B | PWM (3× u32 channels + u16 duty) |",
-        size_of::<MediumLed>()
-    )?;
-    writeln!(
-        f,
-        "| Large | {} B | Complex (PWM + gamma table + calibration) |",
-        size_of::<LargeLed>()
     )?;
     writeln!(f)?;
     Ok(())
@@ -259,7 +203,6 @@ fn main() -> std::io::Result<()> {
 
     // Component sizes
     write_component_sizes(&mut file)?;
-    write_led_sizes(&mut file)?;
 
     // Sequence table
     write_sequence_table(&mut file)?;
@@ -269,7 +212,7 @@ fn main() -> std::io::Result<()> {
     writeln!(&mut file)?;
     writeln!(
         &mut file,
-        "A sequencer that only borrows holds a reference to a `static` sequence. One that owns has room for a sequence of up to `N` steps. Sequencer overhead includes the LED, the playback state with its clock value, the color, epsilon and brightness, and the slot that holds the sequence or the reference."
+        "A sequencer that only borrows holds a reference to a `static` sequence. One that owns has room for a sequence of up to `N` steps. Sequencer overhead covers the playback state with its clock value, the brightness, and the slot that holds the sequence or the reference."
     )?;
     writeln!(&mut file)?;
     write_borrowing_sequencer_table(&mut file)?;
@@ -295,11 +238,7 @@ fn main() -> std::io::Result<()> {
     )?;
     writeln!(
         &mut file,
-        "- Sequencer adds fixed overhead for LED + state tracking"
-    )?;
-    writeln!(
-        &mut file,
-        "- LED implementation size directly affects total sequencer size"
+        "- A sequencer adds a fixed overhead for its playback state and brightness"
     )?;
     writeln!(&mut file)?;
     writeln!(&mut file, "## Architecture Note")?;

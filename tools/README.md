@@ -2,7 +2,7 @@
 
 ## [sizeof-calculator](sizeof-calculator/)
 
-Calculates RAM usage for `RgbSequence` and `RgbSequencer` instances using `sizeof`. Generates `reports/sizeof_report.md` with component sizes, step costs, and memory tables for capacities 4-64 across different LED implementations.
+Calculates RAM usage for `RgbSequence` and `RgbSequencer` instances using `sizeof`. Generates `reports/sizeof_report.md` with component sizes, step costs, and memory tables for borrowing sequencers and for owning ones of capacities 4-64.
 
 ```bash
 cd tools/sizeof-calculator
