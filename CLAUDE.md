@@ -317,10 +317,10 @@ cd tools/sizeof-calculator && cargo run --release  # Sizeof calculator (planning
 
 ```toml
 # Minimal (default)
-rgb-sequencer = "0.1"
+rgb-sequencer = "0.3"
 
 # With defmt
-rgb-sequencer = { version = "0.1", features = ["defmt"] }
+rgb-sequencer = { version = "0.3", features = ["defmt"] }
 ```
 
 ---

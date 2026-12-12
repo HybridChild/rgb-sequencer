@@ -26,11 +26,11 @@ cat ../../reports/binary_report.md
 
 ## [benchmark](benchmark/)
 
-On-device performance benchmarking tool measuring absolute CPU cycles for `service()` method. Tests every transition style and capacities N=4, 8, 16 and 32 on real ARM Cortex-M hardware using DWT cycle counter.
+On-device performance benchmarking tool measuring absolute CPU cycles for `service()` method. Tests every transition style and capacities N=4, 8, 16 and 32 on an RP2040 and an RP2350, timing each call with the chip's 1 MHz system timer and converting to CPU cycles.
 
 ```bash
-cd tools/benchmark
-cargo run --release  # Requires connected RP2040 (or configured target)
+cd tools/benchmark/rp2040   # or rp2350
+cargo run --release         # Requires a connected Pico (or Pico 2)
 ```
 
 **Use for:** Performance measurement, transition style comparison, cross-target timing.

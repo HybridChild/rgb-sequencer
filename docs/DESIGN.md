@@ -255,7 +255,7 @@ strip-sequencer goes the other way on purpose, with one bit of state and no refu
 
 A complete sequencer's position is the elapsed time at which `service()` found the sequence finished. Every position past a step sequence's end looks up its landing color, and a function-based sequence is looked up where its timing function said it was done, so every later call returns the color the finishing call did. That position is where completion was seen, not a place on the timeline that playback can resume from. So `elapsed_ms(now)` and `current_position(now)` report a point of the timeline only while running or paused, and `None` once complete.
 
-**Brightness is per sequencer.** It is a `u16` factor where 65535 is full, applied after the lookup in every state, and skipped entirely at full brightness, the common case. It belongs to the sequencer because a sequencer is one physical output, and one knob per output is how people think about dimming. The sequence stays a pure description, which sequencers at different brightness can share. A change shows at the next `service()` whatever the state, so a paused or complete LED dims too.
+**Brightness is per sequencer.** It is a `u16` factor where 65535 is full, applied after the lookup in every state, and skipped entirely at full brightness, the common case. Sixteen bits keep dimming smooth at the bottom of the range, where the eye is most sensitive and an 8-bit factor would move 257 channel counts at a time. It belongs to the sequencer because a sequencer is one physical output, and one knob per output is how people think about dimming. The sequence stays a pure description, which sequencers at different brightness can share. A change shows at the next `service()` whatever the state, so a paused or complete LED dims too.
 
 ### Service timing
 
@@ -291,7 +291,7 @@ This is the time contract in reverse. Time enters the library as a number and th
 
 ### Several LEDs and commands
 
-Read the clock once per frame, service every sequencer with that reading, write each color to its LED, and fold the hints with `min`. That is how [exact sync](#a-sequence-is-a-lookup-table-not-a-tape) is used in practice.
+Read the clock once per frame and service every sequencer with that reading. That is how [exact sync](#a-sequence-is-a-lookup-table-not-a-tape) is used in practice.
 
 `SequencerAction` is a sequencer's control methods as a value, and `SequencerCommand` pairs an action with an LED identifier of the application's choosing. A command can then travel through a channel from wherever the decision is made to the task that owns the sequencers. `handle_action(action, now)` takes `now` because `Start`, `Pause`, `Resume` and `Restart` need it, and one signature for every action keeps dispatch to a single call. Like any control call it changes only state, and the next `service()` shows the result, so the task services right after handling a command rather than at its next frame. `Load` carries a `&'static RgbSequence`, so an action stays a few words and a channel of them stays small. `LoadOwned` carries a sequence by value, for a sequencer that owns one. It takes the action's storage type, which defaults to `NoStorage`, so it exists only where an application asks for it, and then every action is as large as that sequence.
 
