@@ -2,7 +2,7 @@
 
 ## Sequences and Sequencers
 
-An `RgbSequence` describes an animation: a list of color waypoints with durations and transition styles, or a function that computes color from elapsed time. It holds no state and touches no hardware. A sequence known at compile time is a `static` in flash.
+An `RgbSequence` describes an animation: a list of color waypoints with durations and transition styles, or a function that computes color from elapsed time. It holds no state and touches no hardware. It is built as an `RgbSequenceBuf<N>`, with room for `N` steps (see [Choosing Sequence Capacity](#choosing-sequence-capacity)), and one known at compile time is a `static` in flash.
 
 An `RgbSequencer` runs one. It owns an LED, holds the state machine and the global brightness, and evaluates the loaded sequence each time you call `service(now)`. It borrows a `static` sequence, so several sequencers driving different LEDs can play the same one, or owns a sequence built at run time; see [Loading Sequences](#loading-sequences).
 
@@ -25,15 +25,17 @@ An `RgbSequencer` runs one. It owns an LED, holds the state machine and the glob
 
 ## Time
 
-The sequencer never reads a clock. Every call that depends on time takes `now`, a `u64` clock reading in milliseconds from whatever clock the platform has, and every duration is a `u32` of milliseconds. The examples below call `millis()` for that reading:
+The sequencer never reads a clock. Every call that depends on time takes `now`, a `u64` clock reading in milliseconds from whatever clock the platform has. The examples below call `millis()` for that reading:
 
 | Platform | `now` |
 |----------|-------|
 | Embassy | `Instant::now().as_millis()` |
 | RP2040 HAL | `timer.get_counter().ticks() / 1000` |
-| SysTick | a `u64` millisecond counter incremented in the interrupt |
+| SysTick |  a `u64` counter you keep: increment it in the SysTick interrupt |
 
-Keep the reading 64 bits wide all the way from the hardware. A 32-bit counter cast to `u64` wraps every 49.7 days, and a sequence playing across the wrap jumps; [DESIGN.md](DESIGN.md#time) says exactly how. One loop of a sequence, and so any one step, lasts at most 2^31 ms (24.8 days); `build()` returns `SequenceError::LoopTooLong` beyond that.
+Keep the reading 64 bits wide all the way from the hardware. A 32-bit counter cast to `u64` wraps every 49.7 days, and a sequence playing across the wrap jumps; [DESIGN.md](DESIGN.md#time) says exactly how.
+
+Durations are `u32` milliseconds. One loop of a sequence, and so any one step, lasts at most 2^31 ms (24.8 days); `build()` returns `SequenceError::LoopTooLong` beyond that.
 
 ## Step-Based Sequences
 
@@ -41,7 +43,7 @@ Step-based sequences define animations as a series of color waypoints with expli
 
 ### Basic Step Construction
 
-Every builder method is a `const fn`, so a sequence whose steps are known at compile time is a `static`. The compiler builds it, it sits in flash, and no code runs at start-up to create it:
+To make a sequence a `static`, end the builder with `build_const()`. This works because every builder method is a `const fn`: the compiler builds the sequence, it sits in flash, and no code runs at start-up to create it:
 
 ```rust
 static RED_THEN_GREEN: RgbSequenceBuf<2> = SequenceBuilder::new()
@@ -56,16 +58,16 @@ A sequence that breaks a rule fails to compile, and the rule is the error:
 error[E0080]: evaluation panicked: zero-duration steps must use Step transition (interpolating transitions require non-zero duration)
 ```
 
-A sequence built from values known only at run time, such as configuration, input or another LED's color, uses `build()`, which returns a broken rule as a `SequenceError`:
+A sequence built from values known only at run time, such as user configuration or input, uses `build()`, which returns a broken rule as a `SequenceError`:
 
 ```rust
-let fade: RgbSequenceBuf<1> = SequenceBuilder::new()
-    .start_color(current)
-    .step(picked, 500, TransitionStyle::Linear)
+let my_blink: RgbSequenceBuf<2> = SequenceBuilder::new()
+    .step(picked_color, on_ms, TransitionStyle::Step)
+    .step(BLACK, off_ms, TransitionStyle::Step)
     .build()?;
 ```
 
-`step()` never fails. Every rule, including [capacity](#choosing-sequence-capacity), is checked when the sequence is built.
+`step()` never panics. Every rule, including [capacity](#choosing-sequence-capacity), is checked when the sequence is built.
 
 ### Transition Styles
 
@@ -75,7 +77,7 @@ let fade: RgbSequenceBuf<1> = SequenceBuilder::new()
 - `TransitionStyle::EaseOut`: Starts quickly and decelerates toward the target color using quadratic interpolation. Creates smooth, natural-looking exits from color transitions.
 - `TransitionStyle::EaseInOut`: Starts slowly, accelerates in the middle, and decelerates at the end using quadratic interpolation. Creates the smoothest transitions with gentle starts and stops.
 
-**Performance Note:** All transition styles use fixed-point integer math. Easing costs a couple of extra 32-bit multiplies over `Linear`, which is negligible even on Cortex-M0/M0+ - there is no need to avoid easing on non-FPU targets.
+**Performance Note:** All transition styles use fixed-point integer math. Easing costs at most 16 cycles per `service()` over `Linear` on RP2040 (Cortex-M0+), so there is no need to avoid it on non-FPU targets; the [README](../README.md#timing) has the measurements.
 
 ### Zero-Duration Steps
 
@@ -112,7 +114,7 @@ static RED_BLUE: RgbSequenceBuf<2> = SequenceBuilder::new()
 
 Useful for creating smooth entry animations from current color into new looping sequence without affecting loop-to-loop transitions.
 
-**Validation:** The builder rejects sequences where `start_color` is set but the first step uses `TransitionStyle::Step`, since `start_color` only applies to interpolating transitions (`Linear`, `EaseIn`, `EaseOut`, `EaseInOut`).
+**Validation:** As a guard against mistakes, the builder rejects sequences where `start_color` is set but the first step uses `TransitionStyle::Step`. In such a case `start_color` would serve no purpose and be silently ignored.
 
 ### Landing Color for Completion
 
@@ -150,7 +152,7 @@ Control how many times a sequence repeats:
 
 ## Choosing Sequence Capacity
 
-`RgbSequenceBuf<N>` has room for `N` steps, at 12 bytes each, and `N` is a maximum. For a `static`, write the exact count, since every slot is flash. A sequence built at run time needs `N` large enough for the most steps it can be given; `build()` returns `SequenceError::CapacityExceeded` if more are added. Function-based sequences have no steps and use `N = 0`.
+`RgbSequenceBuf<N>` has room for `N` steps, at 12 bytes each, and `N` is a maximum. For a `static`, write the exact count, since every slot is flash. A sequence built at run time needs `N` large enough for the most steps it can be given; `build()` returns `SequenceError::CapacityExceeded` if more are added. [Function-based sequences](#function-based-sequences) have no steps and use `N = 0`.
 
 The builder takes its capacity from the destination's type, so `N` is written once. Name it on the builder only where nothing else does:
 
@@ -169,7 +171,7 @@ for (color, duration_ms) in waypoints {
 let sequence = builder.build()?;
 ```
 
-Everything that plays a sequence takes `&RgbSequence`, the same struct with the capacity erased, and `&RgbSequenceBuf<N>` coerces to it. Sequences of different capacities pass to the same functions, and `load()` borrows any of them into the same sequencer, while `load_owned()` takes exactly the sequencer's storage type. Unused capacity costs no `service()` time: the step search walks only the steps in use.
+Unused capacity costs no `service()` time: the step search walks only the steps in use.
 
 ## Function-Based Sequences
 
@@ -204,13 +206,13 @@ static BREATHING: RgbSequenceBuf<0> =
 
 ### The Two Functions
 
-Function-based sequences requires two custom function definitions:
+Function-based sequences require two custom function definitions:
 
 #### 1. Color Function: `fn(Rgb, u64) -> Rgb`
 
 Computes the LED color for a given elapsed time:
 - **First parameter**: The base color
-- **Second parameter**: Milliseconds elapsed since the sequence started, less any time spent paused
+- **Second parameter**: Milliseconds elapsed since the sequence started
 - **Returns**: The color to display at this time
 
 This design allows the same function to be reused with different base colors:
@@ -227,10 +229,10 @@ static BLUE_PULSE: RgbSequenceBuf<0> =
 #### 2. Timing Function: `fn(u64) -> ServiceTiming`
 
 Tells the sequencer when it needs to be serviced again:
-- **Parameter**: Milliseconds elapsed since the sequence started, less any time spent paused
+- **Parameter**: Milliseconds elapsed since the sequence started
 - **Returns**: When to service next, which `service()` returns unchanged
   - `ServiceTiming::Continuous` - Continuous animation, call `service()` at your desired frame rate
-  - `ServiceTiming::Delay(ms)` - Static color period - the LED needs updating after `ms` milliseconds
+  - `ServiceTiming::Delay(ms)` - Static color period - the LED needs updating after `ms` milliseconds, a `NonZeroU32` (a zero delay is `Continuous`)
   - `ServiceTiming::Complete` - Animation complete - Sequence is done - No further service is needed
 
 Example with completion:
@@ -294,14 +296,16 @@ Use function-based sequences when:
 
 A sequencer plays a sequence it borrows or one it owns.
 
-**Borrowed.** `load(&'static RgbSequence)` takes a reference, usually to a `static`. The sequencer stores only the reference, so any number of sequencers can play the same `static`.
+**Borrowed.** `load(&'static RgbSequence)` takes a reference, usually to a `static`. `RgbSequence` is `RgbSequenceBuf<N>` with the capacity erased, and `&RgbSequenceBuf<N>` coerces to it, so one sequencer borrows sequences of any capacity. The sequencer stores only the reference, so any number of sequencers can share and play the same `static` sequence. `into_led()` takes the sequencer apart and returns its LED:
 
 ```rust
 let mut sequencer = RgbSequencer::new(led);
 sequencer.load_and_start(&RAINBOW, millis())?;
+
+let led = sequencer.into_led();  // RAINBOW is still there to load again
 ```
 
-**Owned.** A sequence built at run time cannot be a `static`, so the sequencer holds it by value, in storage named by its second type parameter. `with_storage` creates a sequencer with that room, and `load_owned` moves a sequence into it:
+**Owned.** A sequence built at run time cannot be a `static`, so the sequencer holds it by value, in storage named by its second type parameter. `with_storage` creates a sequencer with that room, and `load_owned` moves a sequence of exactly that type into it:
 
 ```rust
 let mut sequencer: RgbSequencer<_, RgbSequenceBuf<1>> = RgbSequencer::with_storage(led);
@@ -315,25 +319,24 @@ sequencer.load_owned_and_start(fade, millis())?;
 sequencer.load(&RAINBOW);  // An owning sequencer can still borrow
 ```
 
-`RgbSequencer::new(led)` and `RgbSequencer::with_epsilon(led, epsilon)` create a sequencer that only borrows. `into_parts()` returns the LED and the owned sequence, if one is loaded; a borrowed sequence stays with its owner.
+`into_parts()` returns the LED and the owned sequence, if one is loaded:
 
-Memory on a 32-bit target (thumbv6m) with a three-byte LED:
+```rust
+let (led, owned) = sequencer.into_parts();  // owned: Option<RgbSequenceBuf<1>>
+let led = show_battery_level(led);          // Let other code drive the LED
 
-| Type | Size |
-|------|------|
-| `RgbSequenceBuf<N>` | 40 B + 12 B per step |
-| `RgbSequencer<L>`, borrows only | 40 B |
-| `RgbSequencer<L, RgbSequenceBuf<4>>` | 120 B |
-| `RgbSequencer<L, RgbSequenceBuf<8>>` | 168 B |
-
-A `static` sequence costs flash only. A sequencer that owns its sequence costs RAM for the largest one it can hold, so give it owned storage only for sequences built at run time.
+let mut sequencer: RgbSequencer<_, RgbSequenceBuf<1>> = RgbSequencer::with_storage(led);
+if let Some(sequence) = owned {
+    sequencer.load_owned_and_start(sequence, millis())?;  // Plays it again from the start
+}
+```
 
 ## Colors
 
 The `Rgb` type holds three `u16` channels running `0..=65535`. This is a normalized value rather than a hardware value — `RgbLed::set_color` must scale it to whatever the hardware wants. Sixteen bits doubles as a natural PWM duty, and keeps interpolation fine enough that slow fades show no banding on 8-bit hardware.
 
 ```rust
-use rgb_sequencer::Rgb;
+use rgb_sequencer::{BLACK, Rgb};
 
 let orange = Rgb::from_u8(255, 128, 0);   // 255 maps to exactly 65535
 let dim    = orange.scale(16384);         // 25% - scale factor, 65535 leaves it unchanged
@@ -362,7 +365,7 @@ current_hue = current_hue.wrapping_add(512);  // no range check needed
 let color = hue(current_hue);
 ```
 
-`saturation` and `value` run `0..=65535`. Because a sixth of 65536 is not an integer, sector boundaries other than red land within a part or two of the exact primary — invisible at 8 bits, but worth knowing if you assert on exact values.
+`saturation` and `value` run `0..=65535`. Because a sixth of 65536 is not an integer, only red and cyan sit exactly on a sector boundary, and `degrees()` puts the other primaries and secondaries up to 3 parts from the exact color — invisible at 8 bits, but worth knowing if you assert on exact values.
 
 ## Predefined Colors
 
@@ -400,10 +403,10 @@ The sequencer implements a state machine that validates operation preconditions 
 ### States
 
 - `Idle`: No sequence loaded, LED is off
-- `Loaded`: Sequence loaded but not started, LED is off
+- `Loaded`: Sequence loaded but not started; the LED keeps its color, which is off coming from `Idle` or `stop()`
 - `Running`: Sequence actively executing, LED displays animated colors
 - `Paused`: Sequence paused at current color
-- `Complete`: Finite sequence finished, LED displays landing color or last step color
+- `Complete`: Sequence finished; the LED holds its final color, for a [step-based sequence](#step-based-sequences) the [landing color](#landing-color-for-completion) or last step's color
 
 ### Sequencer operations and resulting State changes
 
@@ -501,7 +504,7 @@ loop {
 }
 ```
 
-For function-based sequences, `service()` calls the [timing function](#2-timing-function-fnu64---servicetiming) internally and forwards its return value.
+For [function-based sequences](#function-based-sequences), `service()` calls the [timing function](#2-timing-function-fnu64---servicetiming) internally and forwards its return value.
 
 ### Timing Accuracy and Drift Prevention
 
@@ -513,9 +516,13 @@ The color shown is the color for `now`, so `service()` needs no precise schedule
 
 [The core idea](DESIGN.md#the-core-idea) in DESIGN.md explains why this holds.
 
+### Write Suppression
+
+`service()` writes the LED only when some channel differs from the last color written by at least the sequencer's epsilon, which is `DEFAULT_COLOR_EPSILON` (64, a quarter of one 8-bit step) unless set otherwise. A hold costs no writes, and a slow fade writes only once it has moved that far, which saves bus time on LEDs behind I2C or SPI drivers. In exchange, the LED can rest up to `epsilon - 1` counts from the exact color. `with_epsilon(led, epsilon)` and `set_color_epsilon(epsilon)` set it, and `0` writes on every call.
+
 ## Pause and Resume
 
-Pausing freezes the playback position, and resuming continues from it, as if the pause never occurred.
+Pausing freezes the playback position, and resuming continues from it, as if the pause never occurred. Time spent paused is not counted in elapsed time, which is what a function-based sequence's functions receive and what `elapsed_ms()` returns.
 
 ```rust
 sequencer.load(&RAINBOW);
@@ -558,7 +565,7 @@ sequencer.set_brightness(32768);
 sequencer.start(millis())?;
 ```
 
-Brightness Range
+**Brightness range:**
 - `65535` (default, the `FULL` constant): Full brightness
 - `0`: LED off (black)
 
@@ -573,7 +580,7 @@ The factor is 16-bit so that dimming stays smooth at the bottom of the range, wh
 
 Full brightness is skipped rather than multiplied through, so leaving it at the default costs nothing per `service()` call.
 
-Brightness can be changed at any time, including during playback.
+Brightness can be changed at any time, including during playback, and takes effect at the next `service()`. A paused or completed sequencer is not serviced, so it keeps its color until it runs again.
 
 Brightness affects all sequences uniformly both step-based and function-based and any `TransitionStyle`.
 
@@ -673,13 +680,9 @@ use rgb_sequencer::ServiceTiming;
 let now = millis();
 let mut timing = ServiceTiming::Complete;
 
-for sequencer in sequencers.iter_mut() {
-    match sequencer.service(now) {
-        Ok(t) => timing = timing.min(t),  // Most urgent so far
-        Err(_) => {
-            // Handle error
-        }
-    }
+// A sequencer that has completed refuses service(), so skip it
+for sequencer in sequencers.iter_mut().filter(|s| s.is_running()) {
+    timing = timing.min(sequencer.service(now)?);  // Most urgent so far
 }
 
 match timing {
@@ -717,6 +720,9 @@ pub enum SequencerAction<S = NoStorage> {
     SetBrightness(u16),
 }
 
+// Send a command from wherever the decision is made
+COMMAND_CHANNEL.send(SequencerCommand::new(0, SequencerAction::Load(&RAINBOW))).await;
+
 // Receive command and dispatch action to sequencer
 let command = COMMAND_CHANNEL.receive().await;
 if let Err(e) = sequencer.handle_action(command.action, Instant::now().as_millis()) {
@@ -737,11 +743,10 @@ Beyond checking the state machine, you can query other aspects of a sequencer:
 ```rust
 let now = millis();
 
-// Get the current LED color
+// The color last written to the LED, after brightness
 let color = sequencer.current_color();
 
-// Get elapsed time: since start while running, less any time spent paused,
-// and the frozen position while paused. None in any other state.
+// Get elapsed time, frozen while paused. None in any other state.
 if let Some(elapsed_ms) = sequencer.elapsed_ms(now) {
     println!("Sequence is {} ms in", elapsed_ms);
 }

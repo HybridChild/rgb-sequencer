@@ -413,9 +413,9 @@ impl<L: RgbLed, S: AsRef<RgbSequence>> RgbSequencer<L, S> {
 
     /// Returns elapsed time in milliseconds at `now`.
     ///
-    /// When running, returns the time since start, less any time spent paused. When
-    /// paused, returns the frozen position where playback will resume, whatever `now` is.
-    /// Returns `None` in any other state.
+    /// When running, returns the time since start, not counting time spent paused.
+    /// When paused, returns the frozen position where playback will resume, whatever
+    /// `now` is. Returns `None` in any other state.
     pub fn elapsed_ms(&self, now: u64) -> Option<u64> {
         match self.playback {
             Playback::Running { origin } => Some(now.wrapping_sub(origin)),
