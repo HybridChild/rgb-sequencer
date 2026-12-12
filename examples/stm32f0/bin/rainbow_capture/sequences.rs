@@ -1,5 +1,5 @@
 use rgb_sequencer::{
-    BLACK, BLUE, GREEN, LoopCount, RED, RgbSequenceBuf, SequenceBuilder, TransitionStyle,
+    BLUE, GREEN, LoopCount, RED, RgbSequenceBuf, SequenceBuilder, TransitionStyle,
 };
 
 /// Rainbow sequence that cycles through the full color spectrum
@@ -11,9 +11,4 @@ pub static RAINBOW: RgbSequenceBuf<3> = SequenceBuilder::new()
     .step(GREEN, 4000, TransitionStyle::Linear)
     .step(BLUE, 4000, TransitionStyle::Linear)
     .loop_count(LoopCount::Infinite)
-    .build_const();
-
-/// LED off, until a color is captured
-pub static OFF: RgbSequenceBuf<1> = SequenceBuilder::new()
-    .step(BLACK, 0, TransitionStyle::Step)
     .build_const();

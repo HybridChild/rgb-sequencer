@@ -17,10 +17,11 @@ use rgb_sequencer::{
 /// The color with modulated brightness based on sine wave position
 fn breathing_sine_wave(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     // Breathing cycle period in milliseconds (4 seconds total)
-    const PERIOD_MS: u64 = 4000;
+    const PERIOD_MS: u32 = 4000;
 
-    // Calculate position within the current breathing cycle (0.0 to 1.0)
-    let time_in_cycle = (elapsed_ms % PERIOD_MS) as f32 / PERIOD_MS as f32;
+    // Position within the current breathing cycle (0.0 to 1.0). Narrowed to u32 first,
+    // since a u64 remainder links a 64-bit divide; the breath skips once every 49.7 days.
+    let time_in_cycle = (elapsed_ms as u32 % PERIOD_MS) as f32 / PERIOD_MS as f32;
 
     // Convert to angle in radians (0 to 2π)
     let angle = time_in_cycle * 2.0 * core::f32::consts::PI;
@@ -109,21 +110,27 @@ pub static POLICE: RgbSequenceBuf<8> = SequenceBuilder::new()
 /// # Returns
 /// The color with modulated brightness and temperature to simulate flame flicker
 fn flame_flicker(base_color: Rgb, elapsed_ms: u64) -> Rgb {
+    // Restart the time base every hour: an f32 holds whole milliseconds only up to 2^24
+    // (4.7 hours). An hour is a whole number of cycles of every wave below, so the
+    // restart is seamless. Narrowing to u32 first avoids a 64-bit divide, and its wrap
+    // every 49.7 days is lost in the flicker.
+    let t = (elapsed_ms as u32 % 3_600_000) as f32;
+
     // Use multiple sine waves at different frequencies to create pseudo-random flicker
     // Main flicker: fast, irregular brightness changes (~4 Hz)
-    let fast_angle = (elapsed_ms as f32 * 0.004) * 2.0 * core::f32::consts::PI; // ~4 Hz
+    let fast_angle = (t * 0.004) * 2.0 * core::f32::consts::PI; // ~4 Hz
     let fast_flicker = libm::sinf(fast_angle);
 
     // Medium flicker: adds complexity (~1.5 Hz)
-    let med_angle = (elapsed_ms as f32 * 0.0015) * 2.0 * core::f32::consts::PI; // ~1.5 Hz
+    let med_angle = (t * 0.0015) * 2.0 * core::f32::consts::PI; // ~1.5 Hz
     let med_flicker = libm::sinf(med_angle);
 
     // Slow wave: gentle overall brightness variation (~0.7 Hz)
-    let slow_angle = (elapsed_ms as f32 * 0.0007) * 2.0 * core::f32::consts::PI; // ~0.7 Hz
+    let slow_angle = (t * 0.0007) * 2.0 * core::f32::consts::PI; // ~0.7 Hz
     let slow_wave = libm::sinf(slow_angle);
 
     // Color temperature variation (flame shifts between deep orange and bright yellow)
-    let color_angle = (elapsed_ms as f32 * 0.001) * 2.0 * core::f32::consts::PI; // ~1 Hz
+    let color_angle = (t * 0.001) * 2.0 * core::f32::consts::PI; // ~1 Hz
     let color_shift = libm::sinf(color_angle);
 
     // Combine flickers with different weights
