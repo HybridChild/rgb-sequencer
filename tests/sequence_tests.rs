@@ -154,7 +154,7 @@ fn function_based_sequence_applies_function_to_base_color() {
         if elapsed < 1000 {
             ServiceTiming::Continuous
         } else {
-            ServiceTiming::Complete
+            ServiceTiming::Forever
         }
     }
 
@@ -178,7 +178,7 @@ fn function_based_sequence_returns_its_timing_function_hint_unchanged() {
         match elapsed {
             0..1000 => ServiceTiming::Continuous,
             1000..2000 => delay(1234),
-            _ => ServiceTiming::Complete,
+            _ => ServiceTiming::Forever,
         }
     }
 
@@ -186,8 +186,8 @@ fn function_based_sequence_returns_its_timing_function_hint_unchanged() {
 
     assert_eq!(sequence.evaluate(0).1, ServiceTiming::Continuous);
     assert_eq!(sequence.evaluate(1500).1, delay(1234));
-    assert_eq!(sequence.evaluate(2000).1, ServiceTiming::Complete);
-    assert_eq!(sequence.evaluate(u64::MAX).1, ServiceTiming::Complete);
+    assert_eq!(sequence.evaluate(2000).1, ServiceTiming::Forever);
+    assert_eq!(sequence.evaluate(u64::MAX).1, ServiceTiming::Forever);
     assert!(!sequence.has_completed(1500));
     assert!(sequence.has_completed(2000));
 }
@@ -218,14 +218,14 @@ fn service_timing_orders_by_urgency() {
         delay(1),
         delay(2),
         delay(u32::MAX),
-        ServiceTiming::Complete,
+        ServiceTiming::Forever,
     ];
     for pair in ordered.windows(2) {
         assert!(pair[0] < pair[1], "{:?} < {:?}", pair[0], pair[1]);
     }
 
     // The hint for several LEDs is the most urgent of theirs.
-    let folded = [delay(500), ServiceTiming::Complete, delay(20)]
+    let folded = [delay(500), ServiceTiming::Forever, delay(20)]
         .into_iter()
         .min();
     assert_eq!(folded, Some(delay(20)));
@@ -395,7 +395,7 @@ fn finite_loop_completes_and_shows_landing_color() {
 
     let (color, timing) = sequence.evaluate(400);
     assert!(colors_equal(color, BLACK));
-    assert_eq!(timing, ServiceTiming::Complete);
+    assert_eq!(timing, ServiceTiming::Forever);
 
     let (color, _) = sequence.evaluate(1000);
     assert!(colors_equal(color, BLACK));
@@ -465,7 +465,7 @@ fn sequence_with_no_length_completes_once_any_time_has_passed() {
         assert_eq!(sequence.evaluate(0), (RED, ServiceTiming::Continuous));
         assert!(!sequence.has_completed(0), "{loop_count:?}");
 
-        assert_eq!(sequence.evaluate(1), (GREEN, ServiceTiming::Complete));
+        assert_eq!(sequence.evaluate(1), (GREEN, ServiceTiming::Forever));
         assert!(sequence.has_completed(1), "{loop_count:?}");
         assert!(sequence.has_completed(u64::MAX), "{loop_count:?}");
     }
@@ -479,7 +479,7 @@ fn sequence_with_no_length_completes_once_any_time_has_passed() {
         .unwrap();
 
     assert_eq!(landing.evaluate(0), (RED, ServiceTiming::Continuous));
-    assert_eq!(landing.evaluate(1), (BLUE, ServiceTiming::Complete));
+    assert_eq!(landing.evaluate(1), (BLUE, ServiceTiming::Forever));
 }
 
 #[test]
@@ -1021,7 +1021,7 @@ fn finite_sequence_longer_than_32_bits_completes_exactly_at_its_total() {
         assert_eq!(sequence.evaluate(total - 1), (GREEN, delay(1)));
 
         assert!(sequence.has_completed(total), "{loop_ms} x {count}");
-        assert_eq!(sequence.evaluate(total), (BLUE, ServiceTiming::Complete));
+        assert_eq!(sequence.evaluate(total), (BLUE, ServiceTiming::Forever));
 
         let position = sequence.find_step_position(total - 1).unwrap();
         assert_eq!(position.loop_index, count - 1);
@@ -1090,7 +1090,7 @@ const SOLID: Result<RgbSequenceBuf<1>, SequenceError> = RgbSequenceBuf::solid(GR
 fn solid_sequence_can_be_built_at_compile_time() {
     let sequence = SOLID.unwrap();
     assert_eq!(sequence.evaluate(0), (GREEN, ServiceTiming::Continuous));
-    assert_eq!(sequence.evaluate(1), (GREEN, ServiceTiming::Complete));
+    assert_eq!(sequence.evaluate(1), (GREEN, ServiceTiming::Forever));
 }
 
 // `build_const()` panics with the broken rule's message, which in a `static` is the

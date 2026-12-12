@@ -11,12 +11,14 @@ use crate::hardware_setup::{HardwareContext, Led1, Led2};
 use crate::sequences::{OFF, RAINBOW};
 
 /// LED 1 only plays the rainbow, which it borrows
-type Sequencer1 = RgbSequencer<Led1>;
+type Sequencer1 = RgbSequencer;
 /// LED 2 also owns the one-step transitions it builds from captured colors
-type Sequencer2 = RgbSequencer<Led2, RgbSequenceBuf<1>>;
+type Sequencer2 = RgbSequencer<RgbSequenceBuf<1>>;
 
 /// Application state containing all runtime data
 pub struct AppState {
+    led_1: Led1,
+    led_2: Led2,
     sequencer_1: Sequencer1,
     sequencer_2: Sequencer2,
     button: crate::hardware_setup::Button,
@@ -27,8 +29,8 @@ impl AppState {
     /// Initialize the application with hardware and sequences
     pub fn new(hw: HardwareContext) -> Self {
         // Create sequencers
-        let mut sequencer_1: Sequencer1 = RgbSequencer::new(hw.led_1);
-        let mut sequencer_2: Sequencer2 = RgbSequencer::with_storage(hw.led_2);
+        let mut sequencer_1: Sequencer1 = RgbSequencer::new();
+        let mut sequencer_2: Sequencer2 = RgbSequencer::with_storage();
 
         // Both start from one clock reading, so they share a time origin
         let now = clock::now();
@@ -41,6 +43,8 @@ impl AppState {
         rprintln!("Press the user button to pause LED 1 and capture color to LED 2");
 
         Self {
+            led_1: hw.led_1,
+            led_2: hw.led_2,
             sequencer_1,
             sequencer_2,
             button: hw.button,
@@ -60,8 +64,8 @@ impl AppState {
                 }
 
                 // Capture color and create smooth transition
-                let old_color = self.sequencer_2.current_color();
-                let captured_color = self.sequencer_1.current_color();
+                let old_color = self.sequencer_2.peek(now).0;
+                let captured_color = self.sequencer_1.peek(now).0;
 
                 let (r, g, b) = captured_color.to_u8();
                 rprintln!("Captured: R={} G={} B={}", r, g, b);
@@ -98,35 +102,25 @@ impl AppState {
         let state_1 = self.sequencer_1.state();
         let state_2 = self.sequencer_2.state();
 
-        let mut result = ServiceTiming::Complete;
+        let mut result = ServiceTiming::Forever;
 
         // Service LED 1
         if state_1 == SequencerState::Running {
-            match self.sequencer_1.service(now) {
-                Ok(timing) => {
-                    result = result.min(timing);
-                    if matches!(timing, ServiceTiming::Complete) {
-                        rprintln!("LED 1 sequence completed");
-                    }
-                }
-                Err(e) => {
-                    rprintln!("LED 1 sequencer error: {:?}", e);
-                }
+            let (color, timing) = self.sequencer_1.service(now);
+            self.led_1.set_color(color);
+            result = result.min(timing);
+            if timing == ServiceTiming::Forever {
+                rprintln!("LED 1 sequence completed");
             }
         }
 
         // Service LED 2
         if state_2 == SequencerState::Running {
-            match self.sequencer_2.service(now) {
-                Ok(timing) => {
-                    result = result.min(timing);
-                    if matches!(timing, ServiceTiming::Complete) {
-                        rprintln!("LED 2 sequence completed");
-                    }
-                }
-                Err(e) => {
-                    rprintln!("LED 2 sequencer error: {:?}", e);
-                }
+            let (color, timing) = self.sequencer_2.service(now);
+            self.led_2.set_color(color);
+            result = result.min(timing);
+            if timing == ServiceTiming::Forever {
+                rprintln!("LED 2 sequence completed");
             }
         }
 
@@ -153,7 +147,7 @@ impl AppState {
                 // Step transition - use WFI (interrupt will wake us for next step)
                 cortex_m::asm::wfi();
             }
-            ServiceTiming::Complete => {
+            ServiceTiming::Forever => {
                 // Both paused or complete - just sleep and let interrupts wake us
                 cortex_m::asm::wfi();
             }

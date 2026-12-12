@@ -18,7 +18,7 @@ pub enum SequencerAction<S = NoStorage> {
     LoadOwned(S),
     /// Start loaded sequence (requires `Loaded` state).
     Start,
-    /// Stop and turn off LED (keeps sequence loaded).
+    /// Stop, keeping the sequence loaded; the next `service()` returns black.
     Stop,
     /// Pause at current color (requires `Running` state).
     Pause,
@@ -26,7 +26,7 @@ pub enum SequencerAction<S = NoStorage> {
     Resume,
     /// Restart from beginning (from `Running`, `Paused`, or `Complete`).
     Restart,
-    /// Clear sequence and turn off LED.
+    /// Clear sequence; the next `service()` returns black.
     Clear,
     /// Set brightness multiplier (`0..=65535`, where 65535 is full brightness).
     SetBrightness(u16),

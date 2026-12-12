@@ -1,10 +1,10 @@
 use embedded_hal::PwmPin;
-use rgb_sequencer::{Rgb, RgbLed};
+use rgb_sequencer::Rgb;
 
 /// RGB LED implementation for PWM-controlled LEDs
 ///
-/// This wrapper implements the RgbLed trait required by the sequencer,
-/// handling PWM duty cycle conversion and common anode/cathode logic.
+/// Writes the colors the sequencer returns as PWM duty cycles, handling common
+/// anode/cathode logic.
 pub struct PwmRgbLed<R, G, B>
 where
     R: PwmPin<Duty = u16>,
@@ -62,16 +62,9 @@ where
             duty
         }
     }
-}
 
-// Implement the RgbLed trait required by the sequencer
-impl<R, G, B> RgbLed for PwmRgbLed<R, G, B>
-where
-    R: PwmPin<Duty = u16>,
-    G: PwmPin<Duty = u16>,
-    B: PwmPin<Duty = u16>,
-{
-    fn set_color(&mut self, color: Rgb) {
+    /// Writes a color to the LED
+    pub fn set_color(&mut self, color: Rgb) {
         // Convert 0..=65535 channel values to duty cycles
         self.red.set_duty(self.channel_to_duty(color.r));
         self.green.set_duty(self.channel_to_duty(color.g));

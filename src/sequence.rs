@@ -114,7 +114,9 @@ impl<const N: usize> RgbSequenceBuf<N> {
     ///
     /// The `color_fn` receives the base color and the elapsed milliseconds, returning the
     /// current color. The `timing_fn` receives the elapsed milliseconds and returns when
-    /// to service next, which reaches the caller of `service()` unchanged.
+    /// to service next, which a running sequencer passes to the caller of `service()`
+    /// unchanged. It returns [`ServiceTiming::Forever`] when the sequence is done, and the
+    /// sequencer then shows the color at that time until a control call.
     pub const fn from_function(
         base_color: Rgb,
         color_fn: fn(Rgb, u64) -> Rgb,
@@ -165,7 +167,7 @@ impl RgbSequence {
     ///
     /// Returns `(color, timing)`, where timing is [`ServiceTiming::Continuous`] while the
     /// color is changing, [`ServiceTiming::Delay`] while it holds, and
-    /// [`ServiceTiming::Complete`] once the sequence has finished.
+    /// [`ServiceTiming::Forever`] once the sequence has finished.
     #[inline]
     pub fn evaluate(&self, elapsed_ms: u64) -> (Rgb, ServiceTiming) {
         if let (Some(color_fn), Some(timing_fn)) = (self.color_fn, self.timing_fn) {
@@ -175,11 +177,11 @@ impl RgbSequence {
 
         // Validation rejects empty step-based sequences, so this is never taken.
         if self.steps().is_empty() {
-            return (BLACK, ServiceTiming::Complete);
+            return (BLACK, ServiceTiming::Forever);
         }
 
         match self.lookup(elapsed_ms) {
-            Lookup::Complete => (self.final_color(), ServiceTiming::Complete),
+            Lookup::Complete => (self.final_color(), ServiceTiming::Forever),
             Lookup::Step {
                 step_index,
                 time_in_step_ms,
@@ -364,10 +366,13 @@ impl RgbSequence {
     }
 
     /// Returns true if sequence has completed at `elapsed_ms` milliseconds.
+    ///
+    /// A function-based sequence has completed when its timing function returns
+    /// [`ServiceTiming::Forever`].
     #[inline]
     pub fn has_completed(&self, elapsed_ms: u64) -> bool {
         if let Some(timing_fn) = self.timing_fn {
-            timing_fn(elapsed_ms) == ServiceTiming::Complete
+            timing_fn(elapsed_ms) == ServiceTiming::Forever
         } else {
             self.is_complete_step_based(elapsed_ms)
         }

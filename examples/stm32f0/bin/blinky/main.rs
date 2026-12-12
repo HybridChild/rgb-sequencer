@@ -96,11 +96,11 @@ fn main() -> ! {
     let gpioa = dp.GPIOA.split(&mut rcc);
     let gpiob = dp.GPIOB.split(&mut rcc);
 
-    let led_1 = setup_led1(gpioa.pa6, gpioa.pa7, gpiob.pb0, dp.TIM3, &mut rcc);
+    let mut led_1 = setup_led1(gpioa.pa6, gpioa.pa7, gpiob.pb0, dp.TIM3, &mut rcc);
 
     rprintln!("=== Hardware Ready ===");
 
-    let mut sequencer = RgbSequencer::new(led_1);
+    let mut sequencer = RgbSequencer::new();
 
     // No interrupt-driven clock here: time advances by exactly what the loop delays.
     let mut now: u64 = 0;
@@ -110,7 +110,10 @@ fn main() -> ! {
     rprintln!("Sequence started");
 
     loop {
-        match sequencer.service(now).unwrap() {
+        let (color, timing) = sequencer.service(now);
+        led_1.set_color(color);
+
+        match timing {
             ServiceTiming::Continuous => {
                 // Linear transition - maintain frame rate
                 delay.delay_ms(FRAME_RATE_MS);
@@ -121,7 +124,7 @@ fn main() -> ! {
                 delay.delay_ms(hold_ms.get());
                 now += u64::from(hold_ms.get());
             }
-            ServiceTiming::Complete => {
+            ServiceTiming::Forever => {
                 // Sequence complete
                 break;
             }

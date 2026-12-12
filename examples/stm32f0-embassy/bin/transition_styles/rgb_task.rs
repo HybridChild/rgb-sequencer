@@ -3,7 +3,7 @@ use embassy_futures::select::{Either, select};
 use embassy_stm32::peripherals::TIM3;
 use embassy_stm32::timer::simple_pwm::SimplePwm;
 use embassy_time::{Duration, Instant, Timer};
-use rgb_sequencer::{Rgb, RgbLed, RgbSequencer, ServiceTiming};
+use rgb_sequencer::{Rgb, RgbSequencer, ServiceTiming};
 
 use crate::types::RGB_COMMAND_CHANNEL;
 
@@ -35,10 +35,9 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> EmbassyPwmRgbLed<'d, 
             duty
         }
     }
-}
 
-impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> RgbLed for EmbassyPwmRgbLed<'d, T> {
-    fn set_color(&mut self, color: Rgb) {
+    /// Writes a color to the LED
+    pub fn set_color(&mut self, color: Rgb) {
         let red_duty = self.channel_to_duty(color.r);
         let green_duty = self.channel_to_duty(color.g);
         let blue_duty = self.channel_to_duty(color.b);
@@ -53,8 +52,8 @@ impl<'d, T: embassy_stm32::timer::GeneralInstance4Channel> RgbLed for EmbassyPwm
 pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
     info!("RGB task started");
 
-    let led_1 = EmbassyPwmRgbLed::new(pwm_tim3, max_duty_tim3, true);
-    let mut sequencer = RgbSequencer::new(led_1);
+    let mut led_1 = EmbassyPwmRgbLed::new(pwm_tim3, max_duty_tim3, true);
+    let mut sequencer = RgbSequencer::new();
 
     info!("Sequencer created");
 
@@ -84,33 +83,33 @@ pub async fn rgb_task(pwm_tim3: SimplePwm<'static, TIM3>, max_duty_tim3: u32) {
                     }
                 }
 
-                next_service_delay = service_and_get_delay(&mut sequencer, now);
+                next_service_delay = service_and_get_delay(&mut sequencer, &mut led_1, now);
             }
             Either::Second(_) => {
                 let now = Instant::now().as_millis();
-                next_service_delay = service_and_get_delay(&mut sequencer, now);
+                next_service_delay = service_and_get_delay(&mut sequencer, &mut led_1, now);
             }
         }
     }
 }
 
 fn service_and_get_delay(
-    sequencer: &mut RgbSequencer<EmbassyPwmRgbLed<TIM3>>,
+    sequencer: &mut RgbSequencer,
+    led: &mut EmbassyPwmRgbLed<TIM3>,
     now: u64,
 ) -> Duration {
     if !sequencer.is_running() {
         return Duration::from_secs(3600);
     }
 
-    match sequencer.service(now) {
-        Ok(ServiceTiming::Continuous) => Duration::from_millis(16),
-        Ok(ServiceTiming::Delay(delay)) => Duration::from_millis(delay.get().into()),
-        Ok(ServiceTiming::Complete) => {
+    let (color, timing) = sequencer.service(now);
+    led.set_color(color);
+
+    match timing {
+        ServiceTiming::Continuous => Duration::from_millis(16),
+        ServiceTiming::Delay(delay) => Duration::from_millis(delay.get().into()),
+        ServiceTiming::Forever => {
             info!("Sequence completed");
-            Duration::from_secs(3600)
-        }
-        Err(e) => {
-            info!("Sequencer error: {:?}", e);
             Duration::from_secs(3600)
         }
     }

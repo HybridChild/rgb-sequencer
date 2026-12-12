@@ -68,7 +68,7 @@ impl SequenceStep {
 /// When a sequence next needs servicing.
 ///
 /// Variants are declared in order of urgency, so the derived `Ord` gives
-/// `Continuous < Delay(1) < Delay(2) < ... < Complete`, and the hint for several LEDs
+/// `Continuous < Delay(1) < Delay(2) < ... < Forever`, and the hint for several LEDs
 /// is the `min` of theirs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
@@ -79,8 +79,11 @@ pub enum ServiceTiming {
     ///
     /// Non-zero because a zero delay is a request to service now, which is `Continuous`.
     Delay(NonZeroU32),
-    /// Sequence complete - no further servicing needed.
-    Complete,
+    /// Nothing changes until a control call - service again after the next one.
+    ///
+    /// The hint says only when to call again. Whether the sequence has finished is the
+    /// sequencer's state, read with [`RgbSequencer::state()`](crate::RgbSequencer::state).
+    Forever,
 }
 
 /// Sequence validation errors.

@@ -4,8 +4,8 @@
 
 //! `no_std` RGB LED animation library for embedded systems.
 //!
-//! Provides step-based and function-based color sequences with a trait abstraction for
-//! LED hardware.
+//! Provides step-based and function-based color sequences. A sequencer returns the color
+//! an LED should show, and the application writes it to the hardware.
 //! Zero heap allocation, platform-independent, and entirely free of floating-point math.
 //!
 //! The library never reads a clock: each call that depends on time takes `now`, a `u64`
@@ -18,9 +18,8 @@
 //! - **`RgbSequenceBuf<N>`** - Stores a sequence of up to `N` steps; built at compile
 //!   time into a `static`, or at run time
 //! - **`SequenceBuilder`** - Builds step-based sequences, in a `const` context too
-//! - **`RgbSequencer`** - Controls a single LED through sequences with state management,
-//!   borrowing a `&'static` sequence or owning one
-//! - **`RgbLed`** - Trait for LED hardware abstraction
+//! - **`RgbSequencer`** - Plays sequences for a single LED with state management and
+//!   returns the color to show, borrowing a `&'static` sequence or owning one
 //! - **`TransitionStyle`** - How to animate between colors (Step, Linear, EaseIn/Out)
 //!
 //! # Color Helpers
@@ -39,10 +38,7 @@ pub use color::Rgb;
 
 pub use command::{SequencerAction, SequencerCommand};
 pub use sequence::{RgbSequence, RgbSequenceBuf, SequenceBuilder, StepPosition};
-pub use sequencer::{
-    DEFAULT_COLOR_EPSILON, NoStorage, Position, RgbLed, RgbSequencer, SequencerError,
-    SequencerState,
-};
+pub use sequencer::{NoStorage, Position, RgbSequencer, SequencerError, SequencerState};
 pub use types::{LoopCount, SequenceError, SequenceStep, ServiceTiming, TransitionStyle};
 
 /// Full-scale channel value.
