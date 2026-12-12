@@ -8,12 +8,18 @@ use stm32f0::clock;
 
 use crate::button::ButtonDebouncer;
 use crate::hardware_setup::{HardwareContext, Led1, Led2};
-use crate::sequences::{OFF, RAINBOW};
+use crate::sequences::RAINBOW;
 
 /// LED 1 only plays the rainbow, which it borrows
 type Sequencer1 = RgbSequencer;
 /// LED 2 also owns the one-step transitions it builds from captured colors
 type Sequencer2 = RgbSequencer<RgbSequenceBuf<1>>;
+
+/// Interval between button polls, which bounds every sleep
+const BUTTON_POLL_MS: u64 = 10;
+
+/// Interval between frames while a color is changing (~60 fps)
+const FRAME_MS: u64 = 16;
 
 /// Application state containing all runtime data
 pub struct AppState {
@@ -28,16 +34,11 @@ pub struct AppState {
 impl AppState {
     /// Initialize the application with hardware and sequences
     pub fn new(hw: HardwareContext) -> Self {
-        // Create sequencers
+        // LED 1 plays the rainbow. LED 2 stays idle, which shows black, until a color is
+        // captured.
         let mut sequencer_1: Sequencer1 = RgbSequencer::new();
-        let mut sequencer_2: Sequencer2 = RgbSequencer::with_storage();
+        sequencer_1.load_and_start(&RAINBOW, clock::now()).unwrap();
 
-        // Both start from one clock reading, so they share a time origin
-        let now = clock::now();
-        sequencer_1.load_and_start(&RAINBOW, now).unwrap();
-        sequencer_2.load_and_start(&OFF, now).unwrap();
-
-        rprintln!("Both sequences started!");
         rprintln!("LED 1: Rainbow animation (red -> green -> blue)");
         rprintln!("LED 2: Off (will capture colors when button pressed)");
         rprintln!("Press the user button to pause LED 1 and capture color to LED 2");
@@ -46,7 +47,7 @@ impl AppState {
             led_1: hw.led_1,
             led_2: hw.led_2,
             sequencer_1,
-            sequencer_2,
+            sequencer_2: Sequencer2::with_storage(),
             button: hw.button,
             button_debouncer: ButtonDebouncer::new(200),
         }
@@ -63,7 +64,7 @@ impl AppState {
                     return;
                 }
 
-                // Capture color and create smooth transition
+                // Capture color and fade LED 2 to it from what it shows now, black at first
                 let old_color = self.sequencer_2.peek(now).0;
                 let captured_color = self.sequencer_1.peek(now).0;
 
@@ -115,45 +116,46 @@ impl AppState {
         self.button_debouncer.check_press(button_is_low, now)
     }
 
-    /// Sleep until next service time is needed
-    fn sleep_until_next_service(&self, timing: ServiceTiming, now: u64) {
-        match timing {
-            ServiceTiming::Continuous => {
-                // Continuous animation - target ~60fps (16ms)
-                let target = now + 16;
-                while clock::now() < target {
-                    cortex_m::asm::wfi();
-                }
-            }
-            ServiceTiming::Delay(_) => {
-                // Step transition - use WFI (interrupt will wake us for next step)
-                cortex_m::asm::wfi();
-            }
-            ServiceTiming::Forever => {
-                // Nothing changes until a button press - sleep until the next interrupt
-                cortex_m::asm::wfi();
-            }
-        }
-    }
-
     /// Run the main application loop
     pub fn run(&mut self) -> ! {
         rprintln!("=== System Ready ===");
+
+        // Service on the first pass
+        let mut next_service = 0;
 
         loop {
             // One clock reading per pass keeps both LEDs on the same timeline
             let now = clock::now();
 
-            // Check for button press
-            if self.is_button_pressed(now) {
+            // A control call changes only state, so service right after one
+            let pressed = self.is_button_pressed(now);
+            if pressed {
                 self.handle_button_press(now);
             }
 
-            // Service sequencers
-            let timing = self.service_sequencers(now);
+            if pressed || now >= next_service {
+                let timing = self.service_sequencers(now);
+                next_service = next_service_at(timing, now);
+            }
 
-            // Sleep until next service needed
-            self.sleep_until_next_service(timing, now);
+            // Sleep until the next service or button poll, whichever comes first. SysTick
+            // wakes the core every millisecond to advance the clock.
+            let wake = next_service.min(now + BUTTON_POLL_MS);
+            while clock::now() < wake {
+                cortex_m::asm::wfi();
+            }
         }
+    }
+}
+
+/// When to service next, from the timing hint `service()` returned at `now`
+fn next_service_at(timing: ServiceTiming, now: u64) -> u64 {
+    match timing {
+        // The color is changing: come back at the frame rate
+        ServiceTiming::Continuous => now + FRAME_MS,
+        // The color holds: come back when it changes
+        ServiceTiming::Delay(ms) => now + u64::from(ms.get()),
+        // Nothing changes until a control call, here a button press
+        ServiceTiming::Forever => u64::MAX,
     }
 }

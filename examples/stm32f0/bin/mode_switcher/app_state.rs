@@ -8,6 +8,12 @@ use crate::button::ButtonDebouncer;
 use crate::hardware_setup::{HardwareContext, Led1};
 use crate::sequences::{BREATHING, FLAME, POLICE, RAINBOW};
 
+/// Interval between button polls, which bounds every sleep
+const BUTTON_POLL_MS: u64 = 10;
+
+/// Interval between frames while a color is changing (~60 fps)
+const FRAME_MS: u64 = 16;
+
 /// Operating modes for the RGB LED
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -47,23 +53,18 @@ pub struct AppState {
 impl AppState {
     /// Initialize the application with hardware and initial mode
     pub fn new(hw: HardwareContext) -> Self {
-        // Create sequencer
-        let mut sequencer = RgbSequencer::new();
-
-        // Start with Rainbow mode
-        let initial_mode = Mode::Rainbow;
-        sequencer.load_and_start(&RAINBOW, clock::now()).unwrap();
-
-        rprintln!("Initial mode: {:?}", initial_mode);
-
-        Self {
+        let mut app = Self {
             led: hw.led_1,
-            sequencer,
+            sequencer: RgbSequencer::new(),
             button: hw.button,
             onboard_led: hw.onboard_led,
             button_debouncer: ButtonDebouncer::new(200),
-            current_mode: initial_mode,
-        }
+            current_mode: Mode::Rainbow,
+        };
+
+        // Start in rainbow mode, through the same path as every mode switch
+        app.load_mode(Mode::Rainbow, clock::now());
+        app
     }
 
     /// Load a new mode to the sequencer
@@ -86,25 +87,12 @@ impl AppState {
         self.current_mode = mode;
     }
 
-    /// Update the onboard LED to indicate the current mode
+    /// Update the onboard LED: on for rainbow and flame, off for police and breathing, so
+    /// it toggles with every press
     fn update_mode_indicator(&mut self, mode: Mode) {
         match mode {
-            Mode::Breathing => {
-                // Mode 1: LED off
-                self.onboard_led.set_low().unwrap();
-            }
-            Mode::Rainbow => {
-                // Mode 2: LED on
-                self.onboard_led.set_high().unwrap();
-            }
-            Mode::Police => {
-                // Mode 3: LED off
-                self.onboard_led.set_low().unwrap();
-            }
-            Mode::Flame => {
-                // Mode 4: LED on
-                self.onboard_led.set_high().unwrap();
-            }
+            Mode::Rainbow | Mode::Flame => self.onboard_led.set_high().unwrap(),
+            Mode::Police | Mode::Breathing => self.onboard_led.set_low().unwrap(),
         }
     }
 
@@ -128,41 +116,44 @@ impl AppState {
         self.button_debouncer.check_press(button_is_low, now)
     }
 
-    /// Sleep until next service time is needed
-    fn sleep_until_next_service(&self, timing: ServiceTiming, now: u64) {
-        match timing {
-            ServiceTiming::Continuous => {
-                // Continuous animation - target ~60fps (16ms)
-                let target = now + 16;
-                while clock::now() < target {
-                    cortex_m::asm::wfi();
-                }
-            }
-            ServiceTiming::Delay(_delay) => {
-                // Step transition - use WFI (interrupt will wake us for next step)
-                cortex_m::asm::wfi();
-            }
-            ServiceTiming::Forever => {
-                // Nothing changes until a button press - sleep until the next interrupt
-                cortex_m::asm::wfi();
-            }
-        }
-    }
-
     /// Run the main application loop
     pub fn run(&mut self) -> ! {
+        // Service on the first pass
+        let mut next_service = 0;
+
         loop {
             // One clock reading per pass, shared by everything in it
             let now = clock::now();
 
-            // Check for button press
-            if self.is_button_pressed(now) {
+            // A control call changes only state, so service right after one
+            let pressed = self.is_button_pressed(now);
+            if pressed {
                 self.handle_button_press(now);
             }
 
-            // Service sequencer and sleep until next service needed
-            let timing = self.service_sequencer(now);
-            self.sleep_until_next_service(timing, now);
+            if pressed || now >= next_service {
+                let timing = self.service_sequencer(now);
+                next_service = next_service_at(timing, now);
+            }
+
+            // Sleep until the next service or button poll, whichever comes first. SysTick
+            // wakes the core every millisecond to advance the clock.
+            let wake = next_service.min(now + BUTTON_POLL_MS);
+            while clock::now() < wake {
+                cortex_m::asm::wfi();
+            }
         }
+    }
+}
+
+/// When to service next, from the timing hint `service()` returned at `now`
+fn next_service_at(timing: ServiceTiming, now: u64) -> u64 {
+    match timing {
+        // The color is changing: come back at the frame rate
+        ServiceTiming::Continuous => now + FRAME_MS,
+        // The color holds: come back when it changes
+        ServiceTiming::Delay(ms) => now + u64::from(ms.get()),
+        // Nothing changes until a control call, here a button press
+        ServiceTiming::Forever => u64::MAX,
     }
 }

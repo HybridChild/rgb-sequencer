@@ -72,7 +72,7 @@ RGB LED controller with mode switching and function-based sequences.
 - Step-based sequences for rainbow and police
 - All four sequences are `static`s; the sequencer borrows the one for the current mode
 - Mode indicator via onboard LED
-- SysTick timer with efficient WFI power management
+- Services the sequencer only when its timing hint says, polling the button every 10 ms in between
 
 **Behavior:**
 1. On startup, the RGB LED begins rainbow animation
@@ -80,7 +80,7 @@ RGB LED controller with mode switching and function-based sequences.
 3. Press again → switches to flame mode (flickering orange/yellow fire effect)
 4. Press again → switches to breathing mode (gentle white fade using sine wave)
 5. Press again → back to rainbow animation (cycle repeats)
-6. Onboard LED indicates mode: off = breathing, on = rainbow/police/flame
+6. Onboard LED toggles with each press: on for rainbow and flame, off for police and breathing
 
 **Run:**
 ```bash
@@ -97,7 +97,7 @@ Smooth rainbow animation with interactive color capture using two independent RG
 - LED 1 borrows a `static` rainbow; LED 2 owns the transition it builds at run time from the captured color
 - Independent sequencer control for multi-LED systems
 - Pause/resume, continuing from the paused position
-- SysTick timer with efficient WFI power management
+- Services the sequencers only when their timing hints say, polling the button every 10 ms in between
 
 **Behavior:**
 1. On startup, LED 1 begins its rainbow animation, LED 2 is off
