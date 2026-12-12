@@ -116,7 +116,16 @@ All color math — progress, easing, interpolation, and brightness — is fixed-
 
 ### Memory
 
-A sequence built at compile time is a `static` in flash, and a sequencer that plays it holds only a reference. A sequence built at run time is owned by its sequencer, which reserves RAM for the largest one it can hold. The [sizeof-calculator](tools/sizeof-calculator/README.md) estimates that RAM for a given capacity and LED type, on your host machine.
+A sequence built at compile time is a `static` in flash, and a sequencer that plays it holds only a reference. A sequence built at run time is owned by its sequencer, which reserves RAM for the largest one it can hold. Sizes on a 32-bit target (thumbv6m) with a three-byte LED:
+
+| Type | Size |
+|------|------|
+| `RgbSequenceBuf<N>` | 40 B + 12 B per step |
+| `RgbSequencer<L>`, borrows only | 40 B |
+| `RgbSequencer<L, RgbSequenceBuf<4>>` | 120 B |
+| `RgbSequencer<L, RgbSequenceBuf<8>>` | 168 B |
+
+The [sizeof-calculator](tools/sizeof-calculator/README.md) estimates them for other capacities and LED types, on your host machine.
 
 Flash used by the library, measured with [binary-analyzer](tools/binary-analyzer/README.md) against a minimal reference binary (`opt-level = "z"`, LTO):
 

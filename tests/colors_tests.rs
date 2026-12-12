@@ -5,15 +5,15 @@ mod common;
 use common::{channel, colors_equal, rgb_f};
 
 use rgb_sequencer::colors::{self, degrees};
-use rgb_sequencer::{BLACK, BLUE, GREEN, RED, Rgb, WHITE};
+use rgb_sequencer::{BLACK, BLUE, CYAN, GREEN, RED, Rgb, WHITE};
 
 /// Full saturation / full value, in the module's 0..=65535 scale.
 const FULL: u16 = 65535;
 
 #[test]
 fn hsv_creates_primary_colors() {
-    // Red (hue = 0) is the one sector boundary that lands exactly on a
-    // representable hue; green and blue sit a part or two off it.
+    // Red (hue = 0) lands exactly on a representable sector boundary; green and
+    // blue do not, and sit up to 3 parts in 65535 off the exact primary.
     let red = colors::hsv(0, FULL, FULL);
     assert!(colors_equal(red, rgb_f(1.0, 0.0, 0.0)));
 
@@ -84,10 +84,12 @@ fn hue_wraps_by_plain_addition() {
 }
 
 #[test]
-fn red_is_exact_and_other_primaries_are_within_a_hair() {
-    // Hue 0 is the one sector boundary that lands exactly on a representable value;
-    // the rest are off by a part or two in 65535, which vanishes at 8 bits.
+fn red_and_cyan_are_exact_and_other_primaries_are_within_a_hair() {
+    // Hues 0 and 32768 are the only sector boundaries that land exactly on a
+    // representable value; the rest are off by up to 3 in 65535, which vanishes at
+    // 8 bits.
     assert_eq!(colors::hue(0), RED);
+    assert_eq!(colors::hue(degrees(180)), CYAN);
     assert!(colors_equal(colors::hue(degrees(120)), GREEN));
     assert!(colors_equal(colors::hue(degrees(240)), BLUE));
     assert_eq!(colors::hue(degrees(120)).to_u8(), (0, 255, 0));

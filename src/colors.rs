@@ -23,8 +23,9 @@ pub const fn degrees(deg: u16) -> u16 {
 /// addition and wraps for free; see [`degrees`] to convert from degrees.
 /// `saturation` and `value` run `0..=65535`.
 ///
-/// Only red falls on a representable sector boundary, so hues such as 120° land
-/// within a few parts per 65535 of the exact primary rather than on it.
+/// Only red and cyan fall on a representable sector boundary, at hues 0 and 32768, so
+/// hues such as 120° land within a few parts per 65535 of the exact color rather than
+/// on it.
 #[inline]
 pub const fn hsv(hue: u16, saturation: u16, value: u16) -> Rgb {
     let v = value as u32;
