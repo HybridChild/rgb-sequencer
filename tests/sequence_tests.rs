@@ -118,28 +118,6 @@ fn builder_accepts_valid_sequence() {
 }
 
 #[test]
-fn solid_creates_single_step_sequence() {
-    // BEHAVIOR: solid() creates a single-step sequence that holds one color with zero duration
-    let seq = RgbSequenceBuf::<1>::solid(RED).unwrap();
-
-    assert_eq!(seq.step_count(), 1);
-    let step = seq.get_step(0).unwrap();
-    assert!(colors_equal(step.color, RED));
-    assert_eq!(step.duration_ms, 0);
-    assert_eq!(step.transition, TransitionStyle::Step);
-}
-
-#[test]
-fn solid_requires_capacity_of_at_least_one() {
-    let result = RgbSequenceBuf::<0>::solid(RED);
-    assert!(result.is_err());
-    assert!(matches!(
-        result.unwrap_err(),
-        SequenceError::CapacityExceeded
-    ));
-}
-
-#[test]
 fn function_based_sequence_applies_function_to_base_color() {
     // BEHAVIOR: Function receives base_color as parameter, allowing reusable color functions
     fn brightness_pulse(base: Rgb, elapsed: u64) -> Rgb {
@@ -1082,15 +1060,6 @@ fn function_based_sequence_can_be_a_static() {
     assert_eq!(BLINK.evaluate(100), (RED, ServiceTiming::Continuous));
     assert_eq!(BLINK.evaluate(600), (BLACK, ServiceTiming::Continuous));
     assert_eq!(BLINK.evaluate(1100), (RED, ServiceTiming::Continuous));
-}
-
-const SOLID: Result<RgbSequenceBuf<1>, SequenceError> = RgbSequenceBuf::solid(GREEN);
-
-#[test]
-fn solid_sequence_can_be_built_at_compile_time() {
-    let sequence = SOLID.unwrap();
-    assert_eq!(sequence.evaluate(0), (GREEN, ServiceTiming::Continuous));
-    assert_eq!(sequence.evaluate(1), (GREEN, ServiceTiming::Forever));
 }
 
 // `build_const()` panics with the broken rule's message, which in a `static` is the

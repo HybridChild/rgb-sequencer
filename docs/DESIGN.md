@@ -112,7 +112,7 @@ The first fade of all is the one place where the ring gives no answer, because o
 
 Two of the builder's rules follow from these shapes rather than from taste. A landing color on an endless sequence is rejected (`LandingColorWithInfiniteLoop`), because an endless sequence never completes and so never lands. A start color on a sequence whose first step is a `Step` is rejected (`StartColorWithStepTransition`), because a step that jumps has no fade for the start color to feed.
 
-A sequence with no length at all, in which every step is a zero-duration `Step` as `RgbSequenceBuf::solid` builds, has no loop to fold into. It shows its first step's color at elapsed time 0 and is complete as soon as any time has passed, showing its landing color or its last step's color, whatever its loop count.
+A sequence with no length at all, in which every step is a zero-duration `Step`, has no loop to fold into. It shows its first step's color at elapsed time 0 and is complete as soon as any time has passed, showing its landing color or its last step's color, whatever its loop count.
 
 #### Two kinds of sequence
 

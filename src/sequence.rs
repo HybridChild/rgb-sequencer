@@ -133,15 +133,6 @@ impl<const N: usize> RgbSequenceBuf<N> {
             steps: [UNUSED_STEP; N],
         }
     }
-
-    /// Creates a simple solid color sequence with zero duration.
-    ///
-    /// Returns `SequenceError::CapacityExceeded` if `N < 1`.
-    pub const fn solid(color: Rgb) -> Result<Self, SequenceError> {
-        SequenceBuilder::new()
-            .step(color, 0, TransitionStyle::Step)
-            .build()
-    }
 }
 
 impl<const N: usize> Deref for RgbSequenceBuf<N> {
