@@ -45,7 +45,7 @@ Points that are easy to get wrong and that the feature guide does not spell out:
 - Function-based sequences use `N = 0`; there is no step storage to size.
 - Capacity `N` is a maximum, not an exact count. `step()` never fails: `build()` returns `SequenceError::CapacityExceeded` when more than `N` steps were added, and `build_const()` turns that into a compile error.
 - The builder infers `N` from the destination type, so it is written once, on the `static` or `let`. `SequenceBuilder::<N>::new()` is only for a builder nothing else names.
-- Constant sequences are `static`s built with `build_const()` and played by `RgbSequencer::new(led)` with `load(&STATIC)`. Owned storage (`RgbSequencer<L, RgbSequenceBuf<N>>`, `with_storage`, `load_owned`) is for sequences built at run time.
+- Constant sequences are `static`s built with `build_const()` and played by `RgbSequencer::new()` with `load(&STATIC)`. Owned storage (`RgbSequencer<RgbSequenceBuf<N>>`, `with_storage`, `load_owned`) is for sequences built at run time.
 - The library itself is float-free. A user-supplied effect function may use `f32` and `libm` - the constraint applies to `src/`.
 
 ---
@@ -63,13 +63,13 @@ Points that are easy to get wrong and that the feature guide does not spell out:
 All color math is fixed-point integer arithmetic (Q0.15 for progress and easing, `u16` per channel). No soft-float emulation and no 64-bit divide is linked in on any target; `tools/binary-analyzer/analyze.sh` fails if either appears.
 
 Flash footprint measured with `tools/binary-analyzer` (`reports/binary_report.md`):
-- **Non-FPU (thumbv6m, Cortex-M0/M0+)**: 2948 B
-- **FPU (thumbv7em, Cortex-M4F/M7)**: 2448 B
+- **Non-FPU (thumbv6m, Cortex-M0/M0+)**: 2888 B
+- **FPU (thumbv7em, Cortex-M4F/M7)**: 2376 B
 
-`service()` cycles measured with `tools/benchmark/` on RP2040 (Cortex-M0+) and RP2350 (Cortex-M33F): `reports/rp2040_benchmarks.md` and `reports/rp2350_benchmarks.md`. RP2040 Step costs 582 cycles at N=4 and 899 at N=32.
+`service()` cycles measured with `tools/benchmark/` on RP2040 (Cortex-M0+) and RP2350 (Cortex-M33F): `reports/rp2040_benchmarks.md` and `reports/rp2350_benchmarks.md`. RP2040 Step costs 557 cycles at N=4 and 872 at N=32.
 
 **When providing guidance:**
-- Don't warn about easing costing more than Linear - the four interpolating curves are within about 20 cycles of each other
+- Don't warn about easing costing more than Linear - the four interpolating curves are within about 15 cycles of each other
 - Don't suggest Step transitions for performance - interpolating adds about 140 cycles on RP2040 and 55 on RP2350, about 1 µs
 - Capacity is free at run time - the step search walks only the steps in use, at about 11 cycles per step on RP2040 (7 on RP2350), so 32 steps cost about 1.5x 4 steps. Size `N` for the sequence, not for speed
 - Avoid speculative performance claims; the files in `reports/` hold real numbers, use them
@@ -78,14 +78,14 @@ Flash footprint measured with `tools/binary-analyzer` (`reports/binary_report.md
 
 - **One struct, two forms** - `RgbSequenceBuf<N>` holds up to `N` steps in an array; `RgbSequence` is the same struct unsized, and everything downstream takes `&RgbSequence`
 - **Statics in flash** - Every builder method is a `const fn`, so a constant sequence is a `static` and nothing builds it at start-up
-- **Borrowed or owned** - `RgbSequencer<L>` borrows a `&'static RgbSequence`; `RgbSequencer<L, RgbSequenceBuf<N>>` can also own a sequence built at run time
+- **Borrowed or owned** - `RgbSequencer` borrows a `&'static RgbSequence`; `RgbSequencer<RgbSequenceBuf<N>>` can also own a sequence built at run time
 - **Function-based**: Zero storage (`N=0`), generates colors on-demand
 
 ### Color Handling
 
 - **Color type**: Always `Rgb` - three `u16` channels, `0..=65535`
 - **Construction**: `Rgb::from_u8(255, 128, 0)` for 8-bit sources, `Rgb::new` for 16-bit. Both are `const`
-- **Hardware conversion**: Convert in `RgbLed::set_color()` to native format; `Rgb::to_u8()` for 8-bit drivers
+- **Hardware conversion**: The application converts the color `service()` returns to native format where it writes it; `Rgb::to_u8()` for 8-bit drivers
 - **Interpolation**: Per-channel linear interpolation on the channel values as given. Do not introduce gamma conversion
 - **Fixed-point helpers**: `src/fixed.rs` holds `ONE`/`HALF`/`mul_q15`/ `progress_q15`/`lerp_channel`/`scale_channel`/`div_65535`. Keep every intermediate inside a `u32`
 - **Two scales, not one**: channel values and `scale` factors run to 65535 (`FULL`); interpolation and easing factors are Q0.15 and run to 32768 (`ONE`). Do not unify them
@@ -171,14 +171,28 @@ User-authored effect functions may still use `f32` and `libm` - that is their ch
 sequencer.start(now)?;
 // ... no service() calls ...
 
-// RIGHT - Regular service() calls in main loop
+// RIGHT - Regular service() calls in main loop, writing the color they return
 loop {
-    match sequencer.service(millis())? {
+    let (color, timing) = sequencer.service(millis());
+    led.set_color(color);
+    match timing {
         ServiceTiming::Delay(ms) => delay_ms(ms.get()),
-        ServiceTiming::Complete => break,
+        ServiceTiming::Forever => break,
         _ => {}
     }
 }
+```
+
+### ❌ Expecting a Control Call to Change the LED
+```rust
+// WRONG - the LED keeps its last color: stop() changes only the state
+sequencer.stop()?;
+wait_for_button();
+
+// RIGHT - service after a control call and write what it returns, here black
+sequencer.stop()?;
+led.set_color(sequencer.service(millis()).0);
+wait_for_button();
 ```
 
 ### ❌ Incorrect Color Range
@@ -203,7 +217,7 @@ Tests are organized as **integration tests** in the `tests/` directory:
 - `tests/color_tests.rs`: Tests for the `Rgb` color type
 - `tests/colors_tests.rs`: Tests for HSV color conversion helpers
 - `tests/easing_tests.rs`: Tests for transition curves and within-step progress
-- `tests/common/mod.rs`: Shared test infrastructure (mocks, helpers, constants)
+- `tests/common/mod.rs`: Shared test infrastructure (helpers, constants)
 
 This organization keeps source files clean and provides true black-box testing of the public API. **`src/` contains no `#[cfg(test)]` blocks, and none should be added.**
 
@@ -214,14 +228,13 @@ Private internals are still covered, by reaching them through the public API rat
 ### Shared Test Infrastructure
 
 The `tests/common/` module provides reusable test utilities:
-- **`MockLed`** - Records all color changes for verification
 - **Color constants** - `RED`, `GREEN`, `BLUE`, `BLACK`
 - **`colors_equal()`**, **`colors_equal_epsilon()`** - Per-channel color comparison with epsilon tolerance
 - **`channel()`**, **`rgb_f()`**, **`factor()`**, **`bright()`** - Channel values, colors, Q0.15 factors and brightness from `0.0..=1.0` fractions
 - **`BRIGHTNESS_EPSILON`** - Tolerance for colors that have been through brightness scaling
 - **`delay(ms)`** - Builds a `ServiceTiming::Delay` for expected values
 
-Tests have no clock: they keep a `let mut now: u64` and advance it with `+=`.
+Tests have no clock: they keep a `let mut now: u64` and advance it with `+=`. They read colors from what `service()` and `peek()` return.
 
 ### Key Testing Patterns
 
@@ -322,7 +335,7 @@ src/
 ├── fixed.rs        # Q0.15 fixed-point primitives (private)
 ├── types.rs        # TransitionStyle, LoopCount, SequenceStep, errors
 ├── sequence.rs     # RgbSequence, RgbSequenceBuf, const fn SequenceBuilder, evaluation logic
-├── sequencer.rs    # RgbSequencer, NoStorage, state machine, LED control
+├── sequencer.rs    # RgbSequencer, NoStorage, state machine, service() and peek()
 └── command.rs      # SequencerAction, SequencerCommand for routing
 
 docs/
@@ -366,9 +379,9 @@ tools/
 
 **Always use consistent terminology:**
 
-- **Patterns:** "builder pattern", "state machine pattern", "trait-based abstraction"
+- **Patterns:** "builder pattern", "state machine pattern"
 - **Compound adjectives:** "step-based sequence", "function-based sequence", "zero-allocation design"
-- **Code identifiers:** `RgbSequencer`, `RgbSequence`, `RgbLed`, `no_std`, `TransitionStyle::Linear`
+- **Code identifiers:** `RgbSequencer`, `RgbSequence`, `no_std`, `TransitionStyle::Linear`
 - **Project name:** "rgb-sequencer" (kebab-case)
 - **Feature names:** `std`, `defmt` (lowercase)
 - **Color type:** "`Rgb`" (not "RGB" or "sRGB" in code context)
