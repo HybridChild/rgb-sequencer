@@ -6,65 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-Time is a plain `u64` of milliseconds, passed as `now` into each call that depends on it, and every duration is a `u32` of milliseconds. Applications no longer write adapter types for their clock. A sequencer has no lifetime, so it can live in a `static`, and one clock reading per frame keeps several LEDs exactly in sync. `service()` no longer converts each step's duration through the platform's time type, which cost a 64-bit division per step for any tick that is not a millisecond, and no 64-bit divide is linked whatever clock the application has. [docs/DESIGN.md](docs/DESIGN.md) gives the reasons.
+Time is a plain `u64` of milliseconds, passed as `now` into each call that depends on it, and every duration is a `u32` of milliseconds. Applications write no adapter types for their clock, a sequencer has no lifetime and can live in a `static`, and one clock reading per frame keeps several LEDs exactly in sync. `service()` no longer converts each step's duration through the platform's time type, which cost a 64-bit division per step for any tick that is not a millisecond, and no 64-bit divide is linked whatever clock the application has. [docs/DESIGN.md](docs/DESIGN.md#time) gives the reasons.
 
-Flash, measured with `tools/binary-analyzer` (a finite and an endless sequence, opaque clock reading, rustc 1.100.0):
-
-| Target | Before, `u32` ms clock | Before, `u64` ms clock | After |
-|--------|------------------------|------------------------|-------|
-| `thumbv6m-none-eabi` (Cortex-M0/M0+) | 3720 B | 5000 B | **3256 B** |
-| `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 3212 B | 4460 B | **2756 B** |
-
-The 64-bit clock builds linked `__aeabi_uldivmod` and `u64_div_rem`; no build links them now.
-
-`service()` cycles at the last step's midpoint, measured with `tools/benchmark`. The earlier numbers used a `u64` microsecond clock, as the rp-pico example did, and rustc 1.97.1:
-
-| Core | Transition | N=4 | N=8 | N=16 | N=32 |
-|------|------------|-----|-----|------|------|
-| RP2040 (Cortex-M0+) | Step | 3185 → 595 | 5360 → 650 | 9716 → 738 | 18420 → 915 |
-| RP2040 (Cortex-M0+) | Linear | 3767 → 745 | 5940 → 799 | 10739 → 889 | 19005 → 1065 |
-| RP2350 (Cortex-M33F) | Step | 1705 → 391 | 2898 → 419 | 5280 → 474 | 10053 → 581 |
-| RP2350 (Cortex-M33F) | Linear | 1989 → 450 | 3180 → 478 | 5565 → 534 | 10337 → 640 |
-
-Each step the search visits costs about 11 cycles on RP2040 and 7 on RP2350, down from about 540 and 300.
-
-RAM, from `tools/sizeof-calculator` on a 64-bit host, against a `u64` clock. Against a `u32` clock, steps and sequences are the same size as before.
-
-| Type | Before | After |
-|------|--------|-------|
-| `SequenceStep` | 16 B | 12 B |
-| 4-step sequence, `RgbSequenceBuf<4>` | 120 B | 104 B |
-| Sequencer owning a 4-step sequence, `RgbSequencer<RgbSequenceBuf<4>>` | 176 B, with a 3 B LED | 128 B |
-
-Sequences can be built at compile time. Every builder method is a `const fn`, so a constant sequence is a `static` in flash, with no RAM and no code at start-up to build it, and a rule it breaks is a compile error. A sequencer borrows a `&'static RgbSequence`, so several sequencers playing one animation share one copy. A sequence built at run time is owned by a sequencer given storage for it. Capacity is chosen per sequence, and evaluation is compiled once for every capacity. [docs/DESIGN.md](docs/DESIGN.md#sequences-in-rust) gives the reasons.
-
-Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). The firmware's endless sequence becomes a `static`, and its finite one is still built at run time:
-
-| Target | Before | Same firmware, after | Endless sequence a `static` |
-|--------|--------|----------------------|-----------------------------|
-| `thumbv6m-none-eabi` (Cortex-M0/M0+) | 3256 B | 3032 B | **2948 B** |
-| `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 2756 B | 2528 B | **2448 B** |
-
-`service()` is 13–40 cycles faster on RP2040 and 41–55 on RP2350, measured with `tools/benchmark` at the last step's midpoint: `Step` at N=4 goes from 595 to 582 cycles and from 391 to 350.
-
-RAM on `thumbv6m-none-eabi`. Borrowing sequencers cost a reference, and owning ones their sequence. The sequencer before held a 3 B LED, and the sequencers after hold none:
-
-| | Before | After |
-|-|--------|-------|
-| Sequencer, 8 steps | `RgbSequencer8<L>`: 168 B | borrowing `RgbSequencer`: 32 B; owning `RgbSequencer<RgbSequenceBuf<8>>`: 160 B |
-| Command, 8 steps | `SequencerCommand8<u8>`: 140 B | `SequencerCommand<u8>`: 16 B; with `RgbSequenceBuf<8>`: 140 B |
-| Constant 2-step sequence | `RgbSequence<2>` in RAM: 64 B | `static RgbSequenceBuf<2>` in flash: 64 B |
+Sequences can be built at compile time. Every builder method is a `const fn`, so a constant sequence is a `static` in flash, with no RAM and no code at start-up to build it, and a rule it breaks is a compile error. A sequencer borrows a `&'static RgbSequence`, so several sequencers playing one animation share one copy, and owns a sequence built at run time in storage named by its type. Capacity is chosen per sequence, and evaluation is compiled once for every capacity. [docs/DESIGN.md](docs/DESIGN.md#sequences-in-rust) gives the reasons.
 
 A sequencer returns the color its LED should show, and the application writes it. `service(now)` returns `(Rgb, ServiceTiming)` in every state and cannot fail, and the `RgbLed` trait is removed, so the library never touches hardware. Conversion, gamma, skipping unchanged writes, batching several LEDs into one bus transaction, async drivers and bus errors are handled where the application writes the color, by the code that knows what a write costs. A sequencer's type no longer depends on its LED, so sequencers for LEDs of any types share an array, and a borrowing sequencer is `Copy` with `const` constructors. [docs/DESIGN.md](docs/DESIGN.md#output) gives the reasons.
 
-Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). `Rgb::approx_eq` is no longer linked:
+Flash against 0.3.0, measured with `tools/binary-analyzer` and rustc 1.100.0:
 
-| Target | Before | After |
-|--------|--------|-------|
-| `thumbv6m-none-eabi` (Cortex-M0/M0+) | 2948 B | **2888 B** |
-| `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 2448 B | **2376 B** |
+| Target | 0.3.0, `u32` ms clock | 0.3.0, `u64` ms clock | Now |
+|--------|-----------------------|-----------------------|-----|
+| `thumbv6m-none-eabi` (Cortex-M0/M0+) | 3720 B | 5000 B | **2888 B** |
+| `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 3212 B | 4460 B | **2376 B** |
 
-`service()` no longer compares against the last color written or stores it, and is 13–29 cycles faster on RP2040 and 8–20 on RP2350, measured with `tools/benchmark` at the last step's midpoint: `Step` at N=4 goes from 582 to 557 cycles and from 350 to 333. A sequencer holds no LED, so on `thumbv6m-none-eabi` it is 8 B smaller than with a 3 B LED.
+The reference firmware services the same finite and endless sequences from an opaque clock reading. In 0.3.0 it built both at run time and the sequencer wrote its colors to an LED; now the endless one is a `static` and each returned color goes to `black_box`. The 0.3.0 builds on a `u64` clock linked `__aeabi_uldivmod` and `u64_div_rem`; no build links them now.
+
+`service()` cycles at the last step's midpoint, measured with `tools/benchmark`. The 0.3.0 numbers used a `u64` microsecond clock, as the rp-pico example did, and rustc 1.97.1; the current ones rustc 1.100.0:
+
+| Core | Transition | N=4 | N=8 | N=16 | N=32 |
+|------|------------|-----|-----|------|------|
+| RP2040 (Cortex-M0+) | Step | 3185 → 557 | 5360 → 606 | 9716 → 695 | 18420 → 872 |
+| RP2040 (Cortex-M0+) | Linear | 3767 → 699 | 5940 → 745 | 10739 → 835 | 19005 → 1010 |
+| RP2350 (Cortex-M33F) | Step | 1705 → 333 | 2898 → 362 | 5280 → 413 | 10053 → 524 |
+| RP2350 (Cortex-M33F) | Linear | 1989 → 390 | 3180 → 420 | 5565 → 468 | 10337 → 582 |
+
+Each step the search visits costs about 11 cycles on RP2040 and 7 on RP2350, down from about 540 and 300.
+
+RAM on `thumbv6m-none-eabi`. A borrowing sequencer costs a reference, and an owning one its sequence. A step is 12 B, as it was in 0.3.0 against a `u32` clock; against a `u64` clock it was 16 B.
+
+| | 0.3.0 | Now |
+|-|-------|-----|
+| Sequencer, 8 steps | `RgbSequencer8<L>` with a 3 B LED: 168 B | borrowing `RgbSequencer`: 32 B; owning `RgbSequencer<RgbSequenceBuf<8>>`: 160 B |
+| Command, 8 steps | `SequencerCommand8<u8>`: 140 B | `SequencerCommand<u8>`: 16 B; with `RgbSequenceBuf<8>`: 140 B |
+| Constant 2-step sequence | `RgbSequence<2>` in RAM: 64 B | `static RgbSequenceBuf<2>` in flash: 64 B |
 
 ### Breaking
 
@@ -77,14 +51,24 @@ Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). `Rgb::approx_eq` i
   let mut sequencer = RgbSequencer::new();
   ```
 
-- **Step durations** are `u32` milliseconds.
+- **`RgbLed`** is removed. A sequencer holds no LED: the application writes the color `service()` returns, converting it there.
 
   ```rust
   // Before
-  .step(RED, Duration::from_millis(500), TransitionStyle::Linear)?
+  impl RgbLed for MyLed {
+      fn set_color(&mut self, color: Rgb) { /* ... */ }
+  }
   // After
-  .step(RED, 500, TransitionStyle::Linear)
+  impl MyLed {
+      fn set_color(&mut self, color: Rgb) { /* ... */ }
+  }
   ```
+
+- **`into_led()` and `into_parts()`** are removed. The application keeps its LED, and `current_sequence()` reads the loaded sequence.
+
+- **`RgbSequencer<L, N>`, `SequencerAction<N>` and `SequencerCommand<Id, N>`** are `RgbSequencer<S>`, `SequencerAction<S>` and `SequencerCommand<Id, S>`, where `S` is the storage for an owned sequence and defaults to `NoStorage`. `SequencerAction::Load` carries a `&'static RgbSequence`, and `LoadOwned` carries a sequence by value.
+
+- **The aliases** `RgbSequence4/8/16`, `RgbSequencer4/8/16<L>`, `SequencerAction4/8/16` and `SequencerCommand4/8/16<Id>` are removed. Capacity is written per sequence, as `RgbSequenceBuf<N>`.
 
 - **`start`, `pause`, `resume`, `restart`, `load_and_start`, `service` and `current_position`** take `now`, a `u64` clock reading in milliseconds.
 
@@ -106,6 +90,8 @@ Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). `Rgb::approx_eq` i
   sequencer.handle_action(command.action, millis())?;
   ```
 
+- **The clock** must be a `u64` of milliseconds. A 32-bit tick counter has to be widened to 64 bits where it is counted, not cast at the call: cast, it wraps every 49.7 days and a sequence playing across the wrap jumps.
+
 - **`elapsed_time()`** is `elapsed_ms(now)`, returning an `Option<u64>` of milliseconds.
 
   ```rust
@@ -113,24 +99,6 @@ Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). `Rgb::approx_eq` i
   let elapsed = sequencer.elapsed_time();
   // After
   let elapsed_ms = sequencer.elapsed_ms(millis());
-  ```
-
-- **`ServiceTiming::Delay`** holds a `NonZeroU32` of milliseconds.
-
-  ```rust
-  // Before
-  ServiceTiming::Delay(d) => sleep_ms(d.as_millis()),
-  // After
-  ServiceTiming::Delay(ms) => sleep_ms(ms.get()),
-  ```
-
-- **Function-based sequences** take `fn(Rgb, u64) -> Rgb` and `fn(u64) -> ServiceTiming`. The timing function returns the hint `service()` returns.
-
-  ```rust
-  // Before
-  fn timing(_elapsed: Duration) -> Option<Duration> { Some(Duration::ZERO) }
-  // After
-  fn timing(_elapsed_ms: u64) -> ServiceTiming { ServiceTiming::Continuous }
   ```
 
 - **Generic parameters** for time are gone from every type: `RgbSequencer`, `RgbSequence`, `SequenceStep`, `StepPosition`, `SequencerAction` and `SequencerCommand`.
@@ -142,17 +110,7 @@ Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). `Rgb::approx_eq` i
   RgbSequencer
   ```
 
-- **Durations in the API** are `u32` milliseconds named `_ms`: `SequenceStep::duration_ms`, `StepPosition::time_in_step_ms` and `time_until_step_end_ms`, `RgbSequence::loop_duration_ms()`.
-
-- **`StepPosition::current_loop` and `Position::loop_number`** are both `loop_index`, 0-based like `step_index`.
-
-- **`RgbSequence::evaluate`, `find_step_position` and `has_completed`** take the elapsed time as a `u64` of milliseconds, and `evaluate` returns `(Rgb, ServiceTiming)`.
-
-- **The clock** must be a `u64` of milliseconds. A 32-bit tick counter has to be widened to 64 bits where it is counted, not cast at the call: cast, it wraps every 49.7 days and a sequence playing across the wrap jumps.
-
 - **`TimeSource`, `TimeInstant`, `TimeDuration`** and the `time` module are removed. `ServiceTiming` is exported from the crate root and `types`, not from `sequencer`.
-
-- **`SequencerError::NoSequenceLoaded`** is removed. No call could return it: every state but `Idle` holds a sequence, each control call that needs one refuses `Idle` with `InvalidState`, and `service()` returns black there.
 
 - **Building a sequence** starts from `SequenceBuilder::new()`, which takes its capacity from the destination's type. `step()` returns the builder, and `build()` checks every rule, `CapacityExceeded` first. `RgbSequence::builder()` is removed.
 
@@ -180,6 +138,30 @@ Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). `Rgb::approx_eq` i
   static BREATHING: RgbSequenceBuf<0> = RgbSequenceBuf::from_function(WHITE, breathe, continuous);
   ```
 
+- **Step durations** are `u32` milliseconds.
+
+  ```rust
+  // Before
+  .step(RED, Duration::from_millis(500), TransitionStyle::Linear)?
+  // After
+  .step(RED, 500, TransitionStyle::Linear)
+  ```
+
+- **Function-based sequences** take `fn(Rgb, u64) -> Rgb` and `fn(u64) -> ServiceTiming`. The timing function returns the hint `service()` returns.
+
+  ```rust
+  // Before
+  fn timing(_elapsed: Duration) -> Option<Duration> { Some(Duration::ZERO) }
+  // After
+  fn timing(_elapsed_ms: u64) -> ServiceTiming { ServiceTiming::Continuous }
+  ```
+
+- **Durations in the API** are `u32` milliseconds named `_ms`: `SequenceStep::duration_ms`, `StepPosition::time_in_step_ms` and `time_until_step_end_ms`, `RgbSequence::loop_duration_ms()`.
+
+- **`RgbSequence::evaluate`, `find_step_position` and `has_completed`** take the elapsed time as a `u64` of milliseconds, and `evaluate` returns `(Rgb, ServiceTiming)`.
+
+- **`StepPosition::current_loop` and `Position::loop_number`** are both `loop_index`, 0-based like `step_index`.
+
 - **`load` and `load_and_start`** borrow a `&'static RgbSequence`. A sequence built at run time goes to a sequencer with storage for it, through `load_owned` and `load_owned_and_start`.
 
   ```rust
@@ -192,23 +174,6 @@ Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). `Rgb::approx_eq` i
   // After, owning a sequence built at run time
   let mut sequencer: RgbSequencer<RgbSequenceBuf<8>> = RgbSequencer::with_storage();
   sequencer.load_owned_and_start(sequence, millis())?;
-  ```
-
-- **`RgbSequencer<L, N>`, `SequencerAction<N>` and `SequencerCommand<Id, N>`** are `RgbSequencer<S>`, `SequencerAction<S>` and `SequencerCommand<Id, S>`, where `S` is the storage for an owned sequence and defaults to `NoStorage`. `SequencerAction::Load` carries a `&'static RgbSequence`, and `LoadOwned` carries a sequence by value.
-
-- **The aliases** `RgbSequence4/8/16`, `RgbSequencer4/8/16<L>`, `SequencerAction4/8/16` and `SequencerCommand4/8/16<Id>` are removed. Capacity is written per sequence, as `RgbSequenceBuf<N>`.
-
-- **`RgbLed`** is removed. A sequencer holds no LED: the application writes the color `service()` returns, converting it there.
-
-  ```rust
-  // Before
-  impl RgbLed for MyLed {
-      fn set_color(&mut self, color: Rgb) { /* ... */ }
-  }
-  // After
-  impl MyLed {
-      fn set_color(&mut self, color: Rgb) { /* ... */ }
-  }
   ```
 
 - **`service()`** returns `(Rgb, ServiceTiming)` in every state, and cannot fail. When `Idle` or `Loaded` the color is black, when `Paused` the color where playback paused, and when `Complete` the color the sequence finished on, each with `ServiceTiming::Forever`. Brightness applies in every state. `stop()` and `clear()` write nothing, and the next `service()` returns black.
@@ -229,6 +194,15 @@ Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). `Rgb::approx_eq` i
   ServiceTiming::Complete => break,
   // After
   ServiceTiming::Forever => break,
+  ```
+
+- **`ServiceTiming::Delay`** holds a `NonZeroU32` of milliseconds.
+
+  ```rust
+  // Before
+  ServiceTiming::Delay(d) => sleep_ms(d.as_millis()),
+  // After
+  ServiceTiming::Delay(ms) => sleep_ms(ms.get()),
   ```
 
 - **`current_color()` and `peek_next_timing()`** are replaced by `peek(now)`, which returns what `service(now)` would without changing state.
@@ -254,7 +228,7 @@ Flash, measured with `tools/binary-analyzer` (rustc 1.100.0). `Rgb::approx_eq` i
   }
   ```
 
-- **`into_led()` and `into_parts()`** are removed. The application keeps its LED, and `current_sequence()` reads the loaded sequence.
+- **`SequencerError::NoSequenceLoaded`** is removed. No call could return it: every state but `Idle` holds a sequence, each control call that needs one refuses `Idle` with `InvalidState`, and `service()` returns black there.
 
 ### Added
 
