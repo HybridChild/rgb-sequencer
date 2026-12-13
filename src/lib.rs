@@ -2,29 +2,34 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-//! `no_std` RGB LED animation library for embedded systems.
+//! A lightweight Rust library for animating individual RGB LEDs in embedded systems
+//! through programmable color sequences.
 //!
-//! Provides step-based and function-based color sequences. A sequencer returns the color
-//! an LED should show, and the application writes it to the hardware.
-//! Zero heap allocation, platform-independent, and entirely free of floating-point math.
+//! Describe an animation once, as color steps or as a function of time. A sequencer
+//! returns the color an LED should show at any moment, with a hint for when to ask again,
+//! and the application writes the color to the hardware. The crate is `no_std`, with no
+//! heap, no floating point and no `unsafe`.
 //!
 //! The library never reads a clock: each call that depends on time takes `now`, a `u64`
 //! clock reading in milliseconds, and every duration is a `u32` of milliseconds.
 //!
 //! # Core Types
 //!
-//! - **`Rgb`** - 16-bit-per-channel color (`0..=65535`)
-//! - **`RgbSequence`** - Defines an animation (steps, loops, transitions, colors)
-//! - **`RgbSequenceBuf<N>`** - Stores a sequence of up to `N` steps; built at compile
-//!   time into a `static`, or at run time
-//! - **`SequenceBuilder`** - Builds step-based sequences, in a `const` context too
-//! - **`RgbSequencer`** - Plays sequences for a single LED with state management and
-//!   returns the color to show, borrowing a `&'static` sequence or owning one
-//! - **`TransitionStyle`** - How to animate between colors (Step, Linear, EaseIn/Out)
+//! - [`Rgb`] - A color: three `u16` channels running `0..=65535`
+//! - [`RgbSequence`] - An animation: steps and a loop count, or a function of time
+//! - [`RgbSequenceBuf<N>`](RgbSequenceBuf) - A sequence with room for `N` steps, built
+//!   into a `static` at compile time or at run time
+//! - [`SequenceBuilder`] - Builds step-based sequences, in a `const` context too
+//! - [`RgbSequencer`] - Plays a sequence for one LED, borrowing a `&'static` sequence or
+//!   owning one, and returns the color with a [`ServiceTiming`] hint
+//! - [`TransitionStyle`] - How a step reaches its color: `Step`, `Linear`, `EaseIn`,
+//!   `EaseOut` or `EaseInOut`
+//! - [`colors`] - HSV helpers
 //!
-//! # Color Helpers
-//!
-//! - **`colors`** module - HSV color space helpers for intuitive color creation
+//! The [feature guide](https://github.com/HybridChild/rgb-sequencer/blob/main/docs/FEATURES.md)
+//! shows how to use them, and the
+//! [design document](https://github.com/HybridChild/rgb-sequencer/blob/main/docs/DESIGN.md)
+//! gives the reasons behind them.
 
 pub mod color;
 pub mod colors;
