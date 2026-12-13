@@ -253,6 +253,7 @@ RAM on `thumbv6m-none-eabi`. A borrowing sequencer costs a reference, and an own
 - `SequenceBuilder::build_const()`, which builds a `static` and turns a broken rule into a compile error, and `SequenceError::message()`, the rule's sentence as a `const fn`.
 - `RgbSequencer::with_storage`, `load_owned`, `load_owned_and_start`, `SequencerAction::LoadOwned` and `NoStorage`.
 - `SequenceStep::new` is a `const fn`.
+- `RgbSequence::remaining_ms(elapsed_ms)` and `RgbSequencer::remaining_ms(now)`, the time until a finite step-based sequence completes.
 - `RgbSequencer` derives `Clone`, `Copy` where its storage is `Copy`, and `Debug`, and implements `Default`. `new()` and `with_storage()` are `const fn`.
 
 ### Changed

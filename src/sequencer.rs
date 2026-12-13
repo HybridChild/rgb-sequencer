@@ -412,6 +412,22 @@ impl<S: AsRef<RgbSequence>> RgbSequencer<S> {
         }
     }
 
+    /// Returns the milliseconds from `now` until a step-based sequence completes.
+    ///
+    /// When running, counts from the position at `now`; when paused, from the frozen
+    /// position, whatever `now` is. Returns `Some(0)` once `Complete`, and `None` when
+    /// `Idle` or `Loaded`, or where [`RgbSequence::remaining_ms`] does: for an `Infinite`
+    /// loop count or a function-based sequence.
+    pub fn remaining_ms(&self, now: u64) -> Option<u64> {
+        let elapsed = match self.playback {
+            Playback::Running { origin } => now.wrapping_sub(origin),
+            Playback::Paused { position } | Playback::Complete { position } => position,
+            Playback::Idle | Playback::Loaded => return None,
+        };
+
+        self.current_sequence()?.remaining_ms(elapsed)
+    }
+
     /// Returns current brightness multiplier, where 65535 is full brightness.
     #[inline]
     pub fn brightness(&self) -> u16 {

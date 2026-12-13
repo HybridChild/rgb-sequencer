@@ -523,6 +523,80 @@ fn infinite_sequence_never_reports_completion() {
 }
 
 #[test]
+fn remaining_ms_counts_down_to_the_end_of_a_finite_sequence() {
+    let sequence = SequenceBuilder::<8>::new()
+        .step(RED, 100, TransitionStyle::Step)
+        .step(GREEN, 200, TransitionStyle::Linear)
+        .loop_count(LoopCount::Finite(2))
+        .build()
+        .unwrap();
+
+    let test_cases = [
+        (0, 600, "at the start"),
+        (250, 350, "within the first loop"),
+        (300, 300, "at the start of the second loop"),
+        (599, 1, "just before the end"),
+        (600, 0, "at the end"),
+        (u64::MAX, 0, "long past the end"),
+    ];
+
+    for (elapsed_ms, expected, desc) in test_cases {
+        assert_eq!(
+            sequence.remaining_ms(elapsed_ms),
+            Some(expected),
+            "{}",
+            desc
+        );
+    }
+}
+
+#[test]
+fn remaining_ms_is_none_for_an_infinite_sequence() {
+    let sequence = SequenceBuilder::<8>::new()
+        .step(RED, 100, TransitionStyle::Step)
+        .loop_count(LoopCount::Infinite)
+        .build()
+        .unwrap();
+
+    assert_eq!(sequence.remaining_ms(0), None);
+    assert_eq!(sequence.remaining_ms(u64::MAX), None);
+}
+
+#[test]
+fn remaining_ms_is_zero_for_a_sequence_with_no_length() {
+    for loop_count in [LoopCount::Finite(3), LoopCount::Infinite] {
+        let sequence = SequenceBuilder::<4>::new()
+            .step(RED, 0, TransitionStyle::Step)
+            .loop_count(loop_count)
+            .build()
+            .unwrap();
+
+        assert_eq!(sequence.remaining_ms(0), Some(0), "{loop_count:?}");
+        assert_eq!(sequence.remaining_ms(1), Some(0), "{loop_count:?}");
+    }
+}
+
+#[test]
+fn remaining_ms_is_none_for_a_function_based_sequence() {
+    fn color(base: Rgb, _elapsed: u64) -> Rgb {
+        base
+    }
+
+    fn finite_timing(elapsed: u64) -> ServiceTiming {
+        if elapsed < 1000 {
+            ServiceTiming::Continuous
+        } else {
+            ServiceTiming::Forever
+        }
+    }
+
+    let sequence = RgbSequenceBuf::<0>::from_function(RED, color, finite_timing);
+
+    assert_eq!(sequence.remaining_ms(0), None);
+    assert_eq!(sequence.remaining_ms(2000), None);
+}
+
+#[test]
 fn function_based_sequence_query_methods_return_expected_values() {
     fn test_color(base: Rgb, _elapsed: u64) -> Rgb {
         base
@@ -1000,6 +1074,10 @@ fn finite_sequence_longer_than_32_bits_completes_exactly_at_its_total() {
 
         assert!(sequence.has_completed(total), "{loop_ms} x {count}");
         assert_eq!(sequence.evaluate(total), (BLUE, ServiceTiming::Forever));
+
+        assert_eq!(sequence.remaining_ms(0), Some(total));
+        assert_eq!(sequence.remaining_ms(total - 1), Some(1));
+        assert_eq!(sequence.remaining_ms(total), Some(0));
 
         let position = sequence.find_step_position(total - 1).unwrap();
         assert_eq!(position.loop_index, count - 1);
