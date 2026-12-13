@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
 The API is reshaped around three changes; [docs/DESIGN.md](docs/DESIGN.md) gives the reasons for each.
 
 - **Time is a `u64` of milliseconds**, passed as `now` into each call that depends on it, and durations are `u32` milliseconds. A sequencer reads no clock, has no lifetime and can live in a `static`, and no 64-bit divide is linked whatever clock the application has.
@@ -14,12 +16,12 @@ The API is reshaped around three changes; [docs/DESIGN.md](docs/DESIGN.md) gives
 
 Flash against 0.3.0, measured with `tools/binary-analyzer` and rustc 1.100.0 on the same reference firmware:
 
-| Target | 0.3.0, `u32` ms clock | 0.3.0, `u64` ms clock | Now |
-|--------|-----------------------|-----------------------|-----|
+| Target | 0.3.0, `u32` ms clock | 0.3.0, `u64` ms clock | 0.4.0 |
+|--------|-----------------------|-----------------------|-------|
 | `thumbv6m-none-eabi` (Cortex-M0/M0+) | 4560 B | 6120 B | **3528 B** |
 | `thumbv7em-none-eabihf` (Cortex-M4F/M7) | 4096 B | 5536 B | **3056 B** |
 
-`service()` cycles at the last step's midpoint, measured with `tools/benchmark`. The 0.3.0 numbers used a `u64` microsecond clock, as the rp-pico example did, and rustc 1.97.1; the current ones rustc 1.100.0. Each step the search visits costs about 11 cycles on RP2040 and 7 on RP2350, down from about 540 and 300.
+`service()` cycles at the last step's midpoint, measured with `tools/benchmark`. The 0.3.0 numbers used a `u64` microsecond clock, as the rp-pico example did, and rustc 1.97.1; the 0.4.0 ones rustc 1.100.0. Each step the search visits costs about 11 cycles on RP2040 and 7 on RP2350, down from about 540 and 300.
 
 | Core | Transition | N=4 | N=32 |
 |------|------------|-----|------|
@@ -30,8 +32,8 @@ Flash against 0.3.0, measured with `tools/binary-analyzer` and rustc 1.100.0 on 
 
 RAM on `thumbv6m-none-eabi`. A step is 12 B, as in 0.3.0 against a `u32` clock; against a `u64` clock it was 16 B.
 
-| | 0.3.0 | Now |
-|-|-------|-----|
+| | 0.3.0 | 0.4.0 |
+|-|-------|-------|
 | Sequencer, 8 steps | `RgbSequencer8<L>` with a 3 B LED: 168 B | borrowing `RgbSequencer`: 32 B; owning `RgbSequencer<RgbSequenceBuf<8>>`: 160 B |
 | Command, 8 steps | `SequencerCommand8<u8>`: 140 B | `SequencerCommand<u8>`: 16 B; with `RgbSequenceBuf<8>`: 140 B |
 | Constant 2-step sequence | `RgbSequence<2>` in RAM: 64 B | `static RgbSequenceBuf<2>` in flash: 64 B |
@@ -289,7 +291,8 @@ Initial release of rgb-sequencer, a `no_std` embedded RGB LED animation library.
 - Optional `defmt` logging support
 - Example projects for STM32F0 and RP Pico
 
-[Unreleased]: https://github.com/HybridChild/rgb-sequencer/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/HybridChild/rgb-sequencer/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/HybridChild/rgb-sequencer/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/HybridChild/rgb-sequencer/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/HybridChild/rgb-sequencer/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/HybridChild/rgb-sequencer/compare/v0.1.1...v0.2.0
