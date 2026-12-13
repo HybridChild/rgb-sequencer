@@ -369,6 +369,28 @@ impl RgbSequence {
         }
     }
 
+    /// Returns the milliseconds from `elapsed_ms` until a step-based sequence completes,
+    /// and `Some(0)` once it has.
+    ///
+    /// Returns `None` for an `Infinite` loop count and for a function-based sequence,
+    /// whose end only its timing function knows. A sequence with no length completes as
+    /// soon as any time has passed, so it has `Some(0)` left whatever its loop count.
+    #[inline]
+    pub fn remaining_ms(&self, elapsed_ms: u64) -> Option<u64> {
+        if self.is_function_based() {
+            return None;
+        }
+
+        // Below 2^63, because `build()` caps the loop at 2^31 ms.
+        let total_ms = match self.loop_count {
+            _ if self.loop_duration_ms == 0 => 0,
+            LoopCount::Finite(count) => self.loop_duration_ms as u64 * count as u64,
+            LoopCount::Infinite => return None,
+        };
+
+        Some(total_ms.saturating_sub(elapsed_ms))
+    }
+
     /// Returns loop duration in milliseconds.
     #[inline]
     pub fn loop_duration_ms(&self) -> u32 {

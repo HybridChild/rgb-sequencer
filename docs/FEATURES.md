@@ -620,6 +620,12 @@ if let Some(elapsed_ms) = sequencer.elapsed_ms(now) {
     defmt::info!("Sequence is {} ms in", elapsed_ms);
 }
 
+// Time until a finite step-based sequence completes: frozen while paused, Some(0) once
+// complete, None for an Infinite or function-based sequence or before start
+if let Some(remaining_ms) = sequencer.remaining_ms(now) {
+    defmt::info!("{} ms to go", remaining_ms);
+}
+
 // The loaded sequence
 if let Some(sequence) = sequencer.current_sequence() {
     let steps = sequence.step_count();

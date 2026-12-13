@@ -1271,6 +1271,54 @@ fn elapsed_ms_follows_the_playback_state() {
 }
 
 #[test]
+fn remaining_ms_follows_the_playback_state() {
+    static SEQUENCE: RgbSequenceBuf<8> = SequenceBuilder::new()
+        .step(RED, 400, TransitionStyle::Step)
+        .step(GREEN, 600, TransitionStyle::Step)
+        .build_const();
+    let mut sequencer = RgbSequencer::new();
+
+    assert_eq!(sequencer.remaining_ms(0), None);
+    sequencer.load(&SEQUENCE);
+    assert_eq!(sequencer.remaining_ms(0), None);
+
+    sequencer.start(1000).unwrap();
+    assert_eq!(sequencer.remaining_ms(1000), Some(1000));
+    assert_eq!(sequencer.remaining_ms(1300), Some(700));
+
+    sequencer.pause(1300).unwrap();
+    assert_eq!(sequencer.remaining_ms(1300), Some(700));
+    assert_eq!(sequencer.remaining_ms(9000), Some(700));
+
+    sequencer.resume(9000).unwrap();
+    assert_eq!(sequencer.remaining_ms(9100), Some(600));
+
+    // Past the end but not yet serviced
+    assert_eq!(sequencer.remaining_ms(9800), Some(0));
+    assert_eq!(sequencer.state(), SequencerState::Running);
+
+    assert_eq!(sequencer.service(9800), (GREEN, ServiceTiming::Forever));
+    assert_eq!(sequencer.state(), SequencerState::Complete);
+    assert_eq!(sequencer.remaining_ms(9800), Some(0));
+    assert_eq!(sequencer.remaining_ms(0), Some(0));
+
+    sequencer.stop().unwrap();
+    assert_eq!(sequencer.remaining_ms(9800), None);
+}
+
+#[test]
+fn remaining_ms_is_none_while_playing_an_infinite_sequence() {
+    static SEQUENCE: RgbSequenceBuf<8> = SequenceBuilder::new()
+        .step(RED, 1000, TransitionStyle::Step)
+        .loop_count(LoopCount::Infinite)
+        .build_const();
+    let mut sequencer = RgbSequencer::new();
+
+    sequencer.load_and_start(&SEQUENCE, 0).unwrap();
+    assert_eq!(sequencer.remaining_ms(500), None);
+}
+
+#[test]
 fn handle_action_passes_now_to_time_dependent_actions() {
     static SEQUENCE: RgbSequenceBuf<8> = SequenceBuilder::new()
         .step(RED, 1000, TransitionStyle::Step)
