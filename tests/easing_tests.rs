@@ -39,7 +39,7 @@ fn eased_at(sequence: &RgbSequenceBuf<4>, t: u32) -> u32 {
     (color.r as u32 * ONE + 32767) / 65535
 }
 
-/// The f32 easing curves the fixed-point implementation replaced, kept as its reference.
+/// The easing curves in `f32`, the reference the fixed-point curves must match.
 fn reference(t: f32, transition: TransitionStyle) -> f32 {
     match transition {
         TransitionStyle::Step => t,
