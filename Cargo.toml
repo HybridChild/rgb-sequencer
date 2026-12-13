@@ -10,7 +10,7 @@ documentation = "https://docs.rs/rgb-sequencer"
 readme = "README.md"
 keywords = ["embedded", "rgb", "led", "no-std"]
 categories = ["embedded", "no-std"]
-exclude = ["examples/", "tools/"]
+include = ["/src/", "/tests/", "/README.md", "/CHANGELOG.md", "/LICENSE-APACHE", "/LICENSE-MIT"]
 
 [dependencies]
 defmt = { version = "1.0.1", optional = true }
