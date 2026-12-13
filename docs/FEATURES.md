@@ -337,7 +337,7 @@ Sizes on a 32-bit target (thumbv6m):
 | `RgbSequencer<RgbSequenceBuf<4>>` | 112 B |
 | `RgbSequencer<RgbSequenceBuf<8>>` | 160 B |
 
-The [sizeof-calculator](../tools/sizeof-calculator/README.md) estimates them for other capacities, on your host machine.
+The [sizeof-calculator](../tools/sizeof-calculator/README.md) measures them for other capacities.
 
 ## State Machine
 
