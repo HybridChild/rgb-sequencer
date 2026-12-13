@@ -4,7 +4,7 @@
 
 An `RgbSequence` describes an animation: a list of color waypoints with durations and transition styles, or a function that computes color from elapsed time. It holds no state and touches no hardware. It is built as an `RgbSequenceBuf<N>`, with room for `N` steps (see [Choosing Sequence Capacity](#choosing-sequence-capacity)), and one known at compile time is a `static` in flash.
 
-An `RgbSequencer` runs one. It holds the state machine and the global brightness, and each time you call `service(now)` it returns the color the LED should show, which your code writes to the LED. It borrows a `static` sequence, so several sequencers driving different LEDs can play the same one, or owns a sequence built at run time; see [Loading Sequences](#loading-sequences).
+An `RgbSequencer` plays one. It holds the state machine and the global brightness, and each time you call `service(now)` it returns the color the LED should show, which your code writes to the LED. It borrows a `static` sequence, so several sequencers driving different LEDs can play the same one, or owns a sequence built at run time; see [Loading Sequences](#loading-sequences).
 
 ## Table of Contents
 
@@ -36,6 +36,8 @@ The sequencer never reads a clock. Every call that depends on time takes `now`, 
 | Embassy | `Instant::now().as_millis()` |
 | RP2040 HAL | `timer.get_counter().ticks() / 1000` |
 | SysTick |  a `u64` counter you keep: increment it in the SysTick interrupt |
+
+Dividing a microsecond counter by 1000 links a 64-bit divide helper, about 900 B on Cortex-M0, which most applications carry already: `cortex_m`'s `Delay` uses one, and so does Embassy when converting between ticks and milliseconds.
 
 Keep the reading 64 bits wide all the way from the hardware. A 32-bit counter cast to `u64` wraps every 49.7 days, and a sequence playing across the wrap jumps; [DESIGN.md](DESIGN.md#time) says exactly how.
 
@@ -136,11 +138,11 @@ let my_blink: RgbSequenceBuf<2> = SequenceBuilder::new()
 - `TransitionStyle::EaseOut`: fades quickly at first, then slower (quadratic).
 - `TransitionStyle::EaseInOut`: fades slowly at both ends and fastest in the middle (quadratic).
 
-**Performance Note:** Choose a style for how it looks, not what it costs. All styles use fixed-point integer math: interpolating adds about 140 cycles per `service()` over `Step` on RP2040 (Cortex-M0+) and about 55 on RP2350 (Cortex-M33F), and the four interpolating curves are within about 15 cycles of each other. Measurements in [rp2040_benchmarks.md](../reports/rp2040_benchmarks.md) and [rp2350_benchmarks.md](../reports/rp2350_benchmarks.md).
+Choose a style for how it looks, not what it costs. All styles use fixed-point integer math: interpolating adds about 140 cycles per `service()` over `TransitionStyle::Step` on RP2040 (Cortex-M0+) and about 55 on RP2350 (Cortex-M33F), and the four interpolating curves are within about 15 cycles of each other. Measurements in [rp2040_benchmarks.md](../reports/rp2040_benchmarks.md) and [rp2350_benchmarks.md](../reports/rp2350_benchmarks.md).
 
 ### Loop Count
 
-Control how many times a sequence repeats:
+`loop_count()` sets how many times a sequence plays:
 
 ```rust
 // Run once and stop (default)
@@ -155,7 +157,7 @@ Control how many times a sequence repeats:
 
 ### Zero-Duration Steps
 
-A `Step` may take zero time, which makes it a waypoint: never shown, but the color the next fade starts from:
+A `TransitionStyle::Step` may take zero time, which makes it a waypoint: never shown, but the color the next fade starts from:
 
 ```rust
 static YELLOW_FLASH: RgbSequenceBuf<2> = SequenceBuilder::new()
@@ -165,7 +167,7 @@ static YELLOW_FLASH: RgbSequenceBuf<2> = SequenceBuilder::new()
     .build_const();
 ```
 
-Each loop jumps to yellow and fades to black. A fade cannot take zero time, and the builder rejects one that does.
+Each loop jumps to yellow and fades to black. When several zero-duration steps follow one another, only the last is a waypoint. Only `TransitionStyle::Step` may take zero time: a zero-duration step with any other style makes `build()` return `SequenceError::ZeroDurationWithInterpolation`, and `build_const()` fail to compile.
 
 ### Start Color for Smooth Entry
 
@@ -180,13 +182,9 @@ static RED_BLUE: RgbSequenceBuf<2> = SequenceBuilder::new()
     .build_const();
 ```
 
-**Behavior:**
-- **First loop**: Uses `start_color` for interpolation to first step (black → red)
-- **Subsequent loops**: Uses last step's color for interpolation to first step (blue → red)
+The first loop fades from `start_color` to the first step (black → red), and every later loop from the last step (blue → red). This allows a smooth entry from whatever the current color is, without changing how the loops join up.
 
-This gives a smooth entry from a known color, such as what the LED shows now, into a looping sequence, without changing how later loops join up.
-
-**Validation:** The builder rejects a `start_color` when the first step is a `Step`, which has no fade for it to start.
+A `start_color` has no effect when the first step is `TransitionStyle::Step`, because that step's color is shown at once. Rather than ignore it silently, `build()` returns `SequenceError::StartColorWithStepTransition` and `build_const()` fails to compile.
 
 ### Landing Color for Completion
 
@@ -201,11 +199,9 @@ static BLINK_THEN_BLUE: RgbSequenceBuf<2> = SequenceBuilder::new()
     .build_const();
 ```
 
-**Behavior:** The sequence blinks red/green 3 times then turns blue and stays blue.
+The sequence blinks red and green three times, then turns blue and stays blue. Without a `landing_color`, it holds the last step's color.
 
-If no `landing_color` is specified, the LED holds the last step's color.
-
-**Validation:** The builder rejects a `landing_color` on an `Infinite` sequence, which never completes.
+The builder rejects a `landing_color` on an `Infinite` sequence, which never completes.
 
 ## Choosing Sequence Capacity
 
@@ -237,7 +233,6 @@ A function-based sequence computes its color from the elapsed time, for effects 
 ### Creating a Function-Based Sequence
 
 ```rust
-// Define color function
 fn breathing_effect(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     // Calculate breathing cycle (4 seconds), narrowed to u32 as explained below
     let time_in_cycle = (elapsed_ms as u32 % 4000) as f32 / 4000.0;
@@ -251,12 +246,11 @@ fn breathing_effect(base_color: Rgb, elapsed_ms: u64) -> Rgb {
     base_color.scale((brightness * 65535.0) as u16)
 }
 
-// Define timing function
 fn continuous_timing(_elapsed_ms: u64) -> ServiceTiming {
     ServiceTiming::Continuous  // Update every frame
 }
 
-// Create sequence: from_function is a const fn, so this is a static too
+// from_function is a const fn, so this is a static too
 static BREATHING: RgbSequenceBuf<0> =
     RgbSequenceBuf::from_function(WHITE, breathing_effect, continuous_timing);
 ```
@@ -265,14 +259,14 @@ static BREATHING: RgbSequenceBuf<0> =
 
 A function-based sequence takes two functions:
 
-#### 1. Color Function: `fn(Rgb, u64) -> Rgb`
+#### Color Function
 
-Computes the LED color for a given elapsed time:
+`fn(Rgb, u64) -> Rgb` computes the color for a given elapsed time:
 - **First parameter**: The base color given to `from_function()`, unchanged, to modulate, blend, use as a reference or ignore
 - **Second parameter**: Milliseconds elapsed since the sequence started
 - **Returns**: The color to display at this time
 
-So one function serves many colors:
+The base color lets one function serve many colors:
 
 ```rust
 // Same function, different colors
@@ -283,13 +277,13 @@ static BLUE_PULSE: RgbSequenceBuf<0> =
     RgbSequenceBuf::from_function(BLUE, breathing_effect, continuous_timing);
 ```
 
-#### 2. Timing Function: `fn(u64) -> ServiceTiming`
+#### Timing Function
 
-Tells the sequencer when it needs to be serviced again:
+`fn(u64) -> ServiceTiming` tells the sequencer when it needs servicing again:
 - **Parameter**: Milliseconds elapsed since the sequence started
 - **Returns**: A [`ServiceTiming`](#understanding-the-return-value), which `service()` returns unchanged
 
-Returning `Forever` completes the sequence: the color holds, and the sequencer moves to `Complete`:
+Returning `Forever` completes the sequence: the color holds, and the sequencer moves to `Complete` (see [State Machine](#state-machine)):
 
 ```rust
 fn timed_pulse(elapsed_ms: u64) -> ServiceTiming {
@@ -303,7 +297,10 @@ fn timed_pulse(elapsed_ms: u64) -> ServiceTiming {
 
 #### Elapsed Time Is 64 Bits
 
-Both functions receive the elapsed time as a `u64`, so an effect is correct at any uptime. On a 32-bit target, dividing a `u64` links a 64-bit divide helper (about 900 B on Cortex-M0). An effect that can accept one glitch every 49.7 days can narrow to `u32` first, as `breathing_effect` above does. An effect that computes in `f32` should also take the time modulo its period before converting: an `f32` holds whole milliseconds only up to 2^24, about 4.7 hours.
+Both functions receive the elapsed time as a `u64`, so it never wraps. Two kinds of arithmetic on it need care, and `breathing_effect` above handles both:
+
+- **Division and remainder**: a `u64` `/` or `%` links the 64-bit divide helper described under [Time](#time). If one glitch every 49.7 days is acceptable, narrow to `u32` first.
+- **Conversion to `f32`**: an `f32` holds whole milliseconds only up to 2^24, about 4.7 hours. Take the time modulo the effect's period before converting.
 
 ## Loading Sequences
 
@@ -344,15 +341,25 @@ The [sizeof-calculator](../tools/sizeof-calculator/README.md) estimates them for
 
 ## State Machine
 
-A sequencer is always in one of five states, and each control call accepts only the states it applies to.
+A sequencer is always in one of the five states of `SequencerState`, and each control call is accepted only in the states it applies to.
 
 ### States
 
-- `Idle`: No sequence loaded; `service()` returns black
-- `Loaded`: Sequence loaded but not started; `service()` returns black
-- `Running`: Sequence playing; `service()` returns its color at `now`
-- `Paused`: Sequence frozen; `service()` returns the color where it paused
-- `Complete`: Sequence finished; `service()` returns the color it finished on, for a [step-based sequence](#step-based-sequences) the [landing color](#landing-color-for-completion) or last step's color
+| State      | Meaning                         | `service()` returns                                                       |
+|------------|---------------------------------|---------------------------------------------------------------------------|
+| `Idle`     | No sequence loaded              | Black                                                                     |
+| `Loaded`   | Sequence loaded but not started | Black                                                                     |
+| `Running`  | Sequence playing                | Its color at `now`                                                        |
+| `Paused`   | Sequence frozen                 | The color where it paused                                                 |
+| `Complete` | Sequence finished               | The color it finished on ([landing color](#landing-color-for-completion)) |
+
+`state()` returns the current state, and `is_running()` and `is_paused()` test for one state each:
+
+```rust
+if sequencer.is_paused() {
+    sequencer.resume(now)?;
+}
+```
 
 ### Control Calls and Resulting States
 
@@ -370,17 +377,7 @@ Calling a method from an invalid state returns `SequencerError::InvalidState`, w
 
 ### Control Calls vs. `service()`
 
-Control calls only change state, and `service()` turns the state into a color for you to write. So a control call shows on the LED once you write what the next `service()` returns: after `stop()`, that is black. Several sequencers can be moved together and then serviced in one pass; [DESIGN.md](DESIGN.md#the-sequencer) gives the reasons.
-
-### Checking State
-
-`state()` returns the current `SequencerState`, and `is_running()` and `is_paused()` test for one state each:
-
-```rust
-if sequencer.is_paused() {
-    sequencer.resume(now)?;
-}
-```
+Control calls only change state, and `service()` turns the state into a color for you to write. So a control call shows on the LED once you write what the next `service()` returns: after `stop()`, that is black. You can make control calls on several sequencers and then service them all in one pass, so their LEDs change together.
 
 ## Servicing the Sequencer
 
@@ -390,9 +387,9 @@ if sequencer.is_paused() {
 
 The hint is a `ServiceTiming`:
 
-- `Continuous`: the color is changing; call again at your frame rate
-- `Delay(ms)`: the color holds for `ms` milliseconds, a `NonZeroU32`; a timing function that wants no delay returns `Continuous`
-- `Forever`: nothing changes until a control call
+- `ServiceTiming::Continuous`: the color is changing; call again at your frame rate
+- `ServiceTiming::Delay(ms)`: the color holds for `ms` milliseconds, a `NonZeroU32`; a timing function that wants no delay returns `Continuous`
+- `ServiceTiming::Forever`: nothing changes until a control call
 
 ```rust
 let mut led = MyLed::new();
@@ -406,28 +403,16 @@ loop {
     led.set_color(color);  // Your conversion and write
 
     match timing {
-        ServiceTiming::Continuous => {
-            // Continuous color change in progress
-            // Sleep for your desired frame rate (e.g., 16ms for ~60fps)
-            sleep_ms(16);
-        }
-        ServiceTiming::Delay(ms) => {
-            // Holding a static color
-            // Sleep for this exact number of milliseconds
-            sleep_ms(ms.get());
-        }
-        ServiceTiming::Forever => {
-            // Nothing changes until a control call
-            // Here, the finite sequence has finished
-            break;
-        }
+        ServiceTiming::Continuous => sleep_ms(16),      // ~60 FPS
+        ServiceTiming::Delay(ms) => sleep_ms(ms.get()), // Until the color next changes
+        ServiceTiming::Forever => break,                // Here, the finite sequence has finished
     }
 }
 ```
 
-`Forever` does not mean the sequence finished. A running sequence that has finished returns it and moves the sequencer to `Complete`, but an idle, loaded or paused sequencer returns it too, so read `state()` to know whether the sequence finished.
+`ServiceTiming::Forever` does not mean the sequence finished. A running sequence that has finished returns it and moves the sequencer to `SequencerState::Complete`, but an idle, loaded or paused sequencer returns it too, so read `state()` to know whether the sequence finished.
 
-For [function-based sequences](#function-based-sequences), `service()` calls the [timing function](#2-timing-function-fnu64---servicetiming) internally and forwards its hint.
+For [function-based sequences](#function-based-sequences), `service()` calls the [timing function](#timing-function) internally and forwards its hint.
 
 ### Timing Accuracy and Drift Prevention
 
@@ -452,7 +437,7 @@ fn set_color(&mut self, color: Rgb) {
 }
 ```
 
-Which writes to skip is yours to decide, since you know what a write costs. Rewriting an unchanged PWM duty has no visible effect, so writing on every call is fine. An LED behind an I2C or SPI driver can skip unchanged colors with `!=`, or near-identical ones with `Rgb::approx_eq`:
+You decide which writes to skip, since you know what a write costs. Rewriting an unchanged PWM duty has no visible effect, so writing on every call is fine. An LED behind an I2C or SPI driver can skip unchanged colors with `!=`, or near-identical ones with `Rgb::approx_eq`:
 
 ```rust
 let (color, timing) = sequencer.service(now);
@@ -462,11 +447,11 @@ if !color.approx_eq(last_written, 64) {  // Some channel moved a quarter of an 8
 }
 ```
 
-An async driver is awaited where the color is written, and a bus error is handled there. Several LEDs behind one bus can go out in one transaction, as [Multi-LED Servicing](#multi-led-servicing) shows.
+An async driver is awaited where the color is written, and a bus error is handled there. Several LEDs behind one bus can go out in one transaction, as [An Array of Sequencers](#an-array-of-sequencers) shows.
 
 ## Pause and Resume
 
-Pausing freezes the playback position, and resuming continues from it, as if the pause never occurred. Time spent paused is not counted in elapsed time, which is what a function-based sequence's functions receive and what `elapsed_ms()` returns.
+Pausing freezes the sequence where it is, and resuming continues from that point. The time spent paused is not counted, so `elapsed_ms()` reports only the time spent playing.
 
 ```rust
 sequencer.load(&RAINBOW);
@@ -492,46 +477,26 @@ loop {
 
 ## Global Brightness Control
 
-Each sequencer has a brightness that scales every color it returns, without changing the sequence.
-
-### Basic Usage
+Each sequencer has a brightness that scales every color it returns, step-based or function-based, without changing the sequence. It runs from `0` (black) to `65535` (`FULL`, the default), so there is nothing to clamp:
 
 ```rust
 let mut sequencer = RgbSequencer::new();
 sequencer.load(&RAINBOW);
-
-// Set brightness to 50%
-sequencer.set_brightness(32768);
-
+sequencer.set_brightness(32768);  // 50%
 sequencer.start(millis())?;
+
+let current = sequencer.brightness();  // 32768
 ```
 
-**Brightness range:**
-- `65535` (default, the `FULL` constant): Full brightness
-- `0`: LED off (black)
-
-The `u16` bounds the range, so there is nothing to clamp.
-
-```rust
-// Query current brightness
-let current = sequencer.brightness();  // Returns 0..=65535
-```
-
-Full brightness is skipped rather than multiplied through, so leaving it at the default costs nothing per `service()` call.
-
-Brightness can be changed at any time and shows at the next `service()`, whatever the state: a paused or completed sequencer returns its color at the new brightness.
-
-It applies to step-based and function-based sequences alike, and to every transition style.
+Brightness can change at any time and shows at the next `service()`, whatever the state: a paused or completed sequencer returns its color at the new brightness. Full brightness is skipped rather than multiplied through, so the default costs nothing per `service()` call.
 
 ## Multi-LED Control
 
-A sequencer holds no LED, so its type is the same whatever LED it serves, and sequencers playing the same `static` share one copy of it. Read the clock once per frame and pass the same `now` to every sequencer, so they stay exactly in sync.
+Start sequencers with the same `now` and they will stay perfectly in sync. When servicing multiple sequencers, sleep only as long as the shortest of their returned `ServiceTiming`s.
 
-`ServiceTiming` orders by urgency, `Continuous` < `Delay` (shortest first) < `Forever`, so the hint for several LEDs is the `min` of theirs.
+### Named Sequencers
 
-### Separate Sequencers
-
-The simplest approach is a sequencer for each LED, writing each color to its LED, whatever its type:
+Each LED has its own sequencer. With a few LEDs, give each sequencer its own variable and write its color to its LED:
 
 ```rust
 let mut sequencer_1 = RgbSequencer::new();
@@ -554,43 +519,61 @@ loop {
     led_2.set_color(color_2);
 
     match timing_1.min(timing_2) {
-        ServiceTiming::Continuous => sleep_ms(16),      // Either has continuous animation
-        ServiceTiming::Delay(ms) => sleep_ms(ms.get()), // Sleep until first change
+        ServiceTiming::Continuous => sleep_ms(16),      // One is animating: next frame
+        ServiceTiming::Delay(ms) => sleep_ms(ms.get()), // Until the first change
         ServiceTiming::Forever => break,                // Both done
     }
 }
 ```
 
-### Multi-LED Servicing
+### An Array of Sequencers
 
-Sequencers for any LEDs sit in one array. `RgbSequencer::new()` is a `const fn` and a sequencer that only borrows is `Copy`, so `[RgbSequencer::new(); 3]` builds one. Zip the sequencers with their LEDs, or with a pixel buffer that goes to the driver in one transaction, and fold the returned [`ServiceTiming`](#understanding-the-return-value) values with `min`, starting from `Forever`:
+A sequencer's type does not depend on its LED, so sequencers for any LEDs fit in one array. `RgbSequencer::new()` is a `const fn` and a sequencer that only borrows is `Copy`, so `[RgbSequencer::new(); 3]` builds one. Service them in a loop and fold the returned [`ServiceTiming`](#understanding-the-return-value) values with `min`, starting from `Forever`. Here the colors go into an array that the driver writes in one transaction; with separate LEDs, zip the sequencers with the LEDs instead:
 
 ```rust
 use rgb_sequencer::{BLACK, RgbSequencer, ServiceTiming};
 
 let mut sequencers = [RgbSequencer::new(); 3];
-let mut frame = [BLACK; 3];
+let mut colors = [BLACK; 3];  // One color per LED, for the driver
 
 // ... load and start the sequencers ...
 
-let now = millis();
-let mut timing = ServiceTiming::Forever;
+loop {
+    let now = millis();
+    let mut timing = ServiceTiming::Forever;
 
-for (pixel, sequencer) in frame.iter_mut().zip(&mut sequencers) {
-    let (color, hint) = sequencer.service(now);
-    *pixel = color;
-    timing = timing.min(hint);  // Most urgent so far
-}
-driver.write(&frame)?;  // All three in one bus transaction
+    for (i, sequencer) in sequencers.iter_mut().enumerate() {
+        let (color, hint) = sequencer.service(now);
+        colors[i] = color;
+        timing = timing.min(hint);  // Most urgent so far
+    }
+    driver.write(&colors)?;  // All three in one bus transaction
 
-match timing {
-    ServiceTiming::Continuous => sleep_ms(16),      // Sleep for desired frame rate
-    ServiceTiming::Delay(ms) => sleep_ms(ms.get()), // Sleep until next step change
-    ServiceTiming::Forever => break,                // All sequences done
+    match timing {
+        ServiceTiming::Continuous => sleep_ms(16),      // One is animating: next frame
+        ServiceTiming::Delay(ms) => sleep_ms(ms.get()), // Until the first change
+        ServiceTiming::Forever => break,                // All done
+    }
 }
 ```
 
-LEDs of different types, such as one on TIM1 and one on TIM3, cannot share an array, so each is written by name, while their sequencers still share one. See the [Embassy Rainbow Capture example](../examples/stm32f0-embassy/README.md#rainbow_capture) for a complete implementation.
+LEDs of different types, such as one on TIM1 and one on TIM3, cannot share an array. With a few, keep the sequencers in one array and write each LED by name, as the [Embassy Rainbow Capture example](../examples/stm32f0-embassy/README.md#rainbow_capture) does. With more, wrap the LED types in an enum, so the LEDs fit in an array too:
+
+```rust
+enum AnyLed<'d> {
+    Tim1(PwmLed<'d, TIM1>),
+    Tim3(PwmLed<'d, TIM3>),
+}
+
+impl AnyLed<'_> {
+    fn set_color(&mut self, color: Rgb) {
+        match self {
+            AnyLed::Tim1(led) => led.set_color(color),
+            AnyLed::Tim3(led) => led.set_color(color),
+        }
+    }
+}
+```
 
 ## Command-Based Control
 
@@ -624,7 +607,7 @@ See [Embassy examples](../examples/stm32f0-embassy/README.md) for complete imple
 
 ## Querying Sequencer State
 
-Beyond checking the state machine, you can query other aspects of a sequencer:
+A sequencer and its sequence also answer questions about the playback:
 
 ```rust
 let now = millis();
@@ -632,12 +615,12 @@ let now = millis();
 // What service(now) would return, without changing state
 let (color, timing) = sequencer.peek(now);
 
-// Get elapsed time, frozen while paused. None in any other state.
+// Elapsed time: frozen while paused, None unless running or paused
 if let Some(elapsed_ms) = sequencer.elapsed_ms(now) {
-    println!("Sequence is {} ms in", elapsed_ms);
+    defmt::info!("Sequence is {} ms in", elapsed_ms);
 }
 
-// Get a reference to the loaded sequence
+// The loaded sequence
 if let Some(sequence) = sequencer.current_sequence() {
     let steps = sequence.step_count();
     let loop_ms = sequence.loop_duration_ms();
@@ -666,7 +649,7 @@ loop {
     let current = sequencer.current_position(now);
     if current != last_position {
         if let Some(position) = current {
-            println!("Entered step {} in loop {}", position.step_index, position.loop_index);
+            defmt::info!("Entered step {} in loop {}", position.step_index, position.loop_index);
             // Trigger event, play sound, update UI, etc.
         }
         last_position = current;
@@ -680,7 +663,7 @@ if let (Some(sequence), Some(elapsed_ms)) =
     (sequencer.current_sequence(), sequencer.elapsed_ms(now))
 {
     if let Some(pos) = sequence.find_step_position(elapsed_ms) {
-        println!("Step {}: {} ms in, {} ms remaining",
+        defmt::info!("Step {}: {} ms in, {} ms remaining",
             pos.step_index,
             pos.time_in_step_ms,
             pos.time_until_step_end_ms
@@ -689,4 +672,4 @@ if let (Some(sequence), Some(elapsed_ms)) =
 }
 ```
 
-Note: `current_position(now)` returns `None` for function-based sequences since they don't have discrete steps, and once the sequencer is `Complete`.
+`current_position(now)` returns `None` for a function-based sequence, which has no steps, and once the sequencer is `Complete`.

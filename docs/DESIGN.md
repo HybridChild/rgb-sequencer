@@ -245,7 +245,7 @@ Milliseconds are the resolution because nothing in an LED animation is finer. A 
 
 ### The sequencer
 
-**Five states.** A sequencer is `Idle` with nothing loaded, then `Loaded`, `Running`, `Paused` or `Complete`. Each control call accepts the states it applies to and refuses the rest with `SequencerError::InvalidState`, which names the expected and the actual state. FEATURES.md tabulates which call leads where. `service()` refuses nothing and cannot fail, because what an LED should show has an answer in every state.
+**Five states.** A sequencer is `Idle` with nothing loaded, then `Loaded`, `Running`, `Paused` or `Complete`. Each control call is accepted only in the states it applies to, and in any other returns `SequencerError::InvalidState`, which names the expected and the actual state. FEATURES.md tabulates which call leads where. `service()` refuses nothing and cannot fail, because what an LED should show has an answer in every state.
 
 strip-sequencer goes the other way on purpose, with one bit of state and no refusals. There a sequencer drives many pixels, finishing is a segment's question, and every state but "following the clock" can be derived. Here a sequencer is one LED, so its lifecycle is the LED's, and `Complete` means the LED has landed, which an application wants to act on.
 
