@@ -1,28 +1,10 @@
 # Sizeof Calculator
 
-Calculates RAM usage for `RgbSequenceBuf<N>`, `RgbSequencer` and `SequencerAction` instances using `sizeof`.
+Writes `size_of` for the library's types to `reports/sizeof_report.md`: the components, `RgbSequenceBuf<N>`, borrowing and owning sequencers, and commands, for capacities up to 64.
 
 ```bash
 cd tools/sizeof-calculator
 cargo run --release
-cat ../../reports/sizeof_report.md
 ```
 
-## Output
-
-- **Component Sizes:** Individual type sizes (`Rgb`, `TransitionStyle`, `LoopCount`, `ServiceTiming`, `SequenceStep`, function pointers)
-- **Sequence Table:** Size by capacity (N=0,4,8,16,32,64): flash for a `static`, RAM for one built at run time
-- **Sequencer Tables:** Total RAM for a borrowing sequencer, and for an owning one by capacity
-- **Command Table:** `SequencerAction` and `SequencerCommand` sizes for borrowing and owning sequencers
-
-## Key Insights
-
-- A borrowed `static` sequence costs no RAM; an owning sequencer and its actions carry a whole sequence
-- Sequence overhead is constant; only step storage scales with N
-- A sequencer adds a fixed overhead for its playback state and brightness
-- Host sizes shown (64-bit); embedded 32-bit targets are smaller wherever a type holds a pointer or `usize`
-- A step is 12 B on every architecture
-
-## Complementary Tool
-
-Use [binary-analyzer](../binary-analyzer/) for Flash/RAM binary measurements on embedded targets.
+It runs on the host, where a reference, a function pointer and `usize` take 8 B. A 32-bit target gives them 4 B, so every size that holds one comes out smaller there; a `SequenceStep` is 12 B on both.

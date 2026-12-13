@@ -1,82 +1,26 @@
-# rgb-sequencer Benchmark tool
+# Benchmark
 
-On-device performance benchmarking tool for measuring `service()` method execution time across different transition styles and sequence capacities.
+Measures the CPU cycles of one `service()` call on real hardware, for every transition style at capacities N = 4, 8, 16 and 32.
 
-## Purpose
+| Crate | Board | Core | Target |
+|-------|-------|------|--------|
+| `rp2040/` | Raspberry Pi Pico | Cortex-M0+ at 125 MHz | `thumbv6m-none-eabi` |
+| `rp2350/` | Raspberry Pi Pico 2 | Cortex-M33F at 150 MHz | `thumbv8m.main-none-eabihf` |
 
-Measures **absolute CPU cycles** on real ARM Cortex-M hardware to:
-- Compare transition style performance
-- Show O(N) capacity scaling behavior
-- Identify worst-case performance
-- Compare the same integer workload across ARM cores
+The library has no floating point, so the pair compares two cores on the same integer code, not FPUs. Cortex-M0+ is the floor: no multiply-accumulate and no shifted operands.
 
-## Target Hardware
+## Running
 
-### RP2040 (Raspberry Pi Pico)
-- **CPU**: Cortex-M0+ at 125 MHz
-- **Target**: `thumbv6m-none-eabi`
-- **Shows**: The floor - no hardware multiply-accumulate, no barrel shifter on every operand
-
-### RP2350 (Raspberry Pi Pico 2)
-- **CPU**: Cortex-M33F at **150 MHz** (default, 20% faster than RP2040)
-- **Target**: `thumbv8m.main-none-eabihf`
-- **Shows**: A richer instruction set on the same integer code
-
-The library contains no floating point, so neither target exercises an FPU. The pair is a core-and-clock comparison, not an FPU comparison.
-
-## Running Benchmarks
-
-### Manual
+Both need probe-rs and a connected board.
 
 ```bash
-# RP2040 (Pico)
-cd tools/benchmark/rp2040
-cargo run --release
+cd tools/benchmark/rp2040   # or rp2350
+cargo run --release         # print the results over RTT
+./run_benchmark.sh          # write them to reports/rp2040_benchmarks.md (or rp2350)
 ```
 
-```bash
-# RP2350 (Pico 2)
-cd tools/benchmark/rp2350
-cargo run --release
-```
+## What Is Measured
 
-### Report generator scripts
+Each run builds an endless sequence of N one-second steps, starts it at `now = 0`, and calls `service()` at the midpoint of the last step, where the step search walks every step: the worst case for that capacity. A figure is the mean of 1000 calls after 100 warm-up calls, each timed with the chip's 1 MHz timer and converted to CPU cycles.
 
-Use the provided scripts to run benchmarks and save results to markdown files:
-
-```bash
-# RP2040 (Pico)
-cd tools/benchmark/rp2040
-./run_benchmark.sh
-# Saves results to `reports/rp2040_benchmarks.md`
-```
-
-```bash
-# RP2350 (Pico 2)
-cd tools/benchmark/rp2350
-./run_benchmark.sh
-# Saves results to `reports/rp2350_benchmarks.md`
-```
-
-Generated markdown reports include timestamp and toolchain metadata. Results can be committed to track performance over time.
-
-## Interpreting Results
-
-### What is Measured
-
-The benchmark measures **worst-case performance** for all transition styles by:
-1. Creating an endless sequence with N one-second steps, started at `now = 0`
-2. Passing a `now` **50% through the LAST step**
-3. Measuring `service()` execution time in CPU cycles
-
-This reveals the O(N) search cost in `find_step_at_time()`.
-
-### What the Current Results Show
-
-A call has a fixed cost, and each step the search passes adds a little to it. On Cortex-M0+ a `Step` hold at N=4 costs about 560 cycles and each further step about 11, so N=32 costs about 1.5× N=4. Interpolating rather than holding adds about 140 cycles. The easing curves sit within about 15 cycles of `Linear`. Cortex-M33F shows the same shape at smaller numbers: about 330 cycles at N=4, about 7 per further step, and about 55 for interpolating.
-
-Run-to-run variation is usually a few cycles, and occasionally about 25 on Cortex-M0+, wider than the gap between `Linear` and the easing curves. Pick a transition style for its appearance and size `N` to the sequence you actually need.
-
-## License
-
-Same as parent project (MIT/Apache-2.0).
+Run-to-run variation is usually a few cycles and occasionally about 25 on Cortex-M0+, wider than the gap between `Linear` and the easing curves.
