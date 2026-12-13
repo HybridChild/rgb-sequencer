@@ -1,30 +1,25 @@
 # Examples
 
-Platform-specific examples demonstrating `rgb-sequencer` usage on embedded hardware.
+Each directory is a separate crate for one board. Run an example from its directory, with a debug probe and probe-rs:
 
-## Available Platforms
+```bash
+cargo run --release --bin <example>
+```
 
-### [STM32F0 (Bare-Metal)](stm32f0/)
-Bare-metal examples for STM32F NUCLEO-F072RB using `stm32f0xx-hal` and SysTick timing.
+| Directory | Board | Approach |
+|-----------|-------|----------|
+| [stm32f0/](stm32f0/) | NUCLEO-F072RB | Bare metal, `stm32f0xx-hal`, SysTick clock |
+| [stm32f0-embassy/](stm32f0-embassy/) | NUCLEO-F072RB | Embassy tasks exchanging commands over channels |
+| [rp-pico/](rp-pico/) | Raspberry Pi Pico | Bare metal, `rp-pico` HAL, 64-bit hardware timer |
 
-**Examples:**
-- `blinky` - Simple blocking RGB LED sequencing
-- `mode_switcher` - Mode switching with 4 sequences (rainbow, police, flame, breathing)
-- `rainbow_capture` - Multi-LED color capture with pause/resume
+| Example | In | Shows |
+|---------|----|-------|
+| `blinky` | stm32f0, rp-pico | A `static` sequence serviced with blocking delays |
+| `breathing` | rp-pico | A function-based sequence: white breathing on a sine |
+| `mode_switcher` | stm32f0, stm32f0-embassy | Four `static` sequences, two of them function-based, switched by a button |
+| `rainbow_capture` | stm32f0, stm32f0-embassy | Two LEDs: pause one and fade the other to its color with a sequence built at run time |
+| `transition_styles` | stm32f0-embassy | The five transition styles on one sequence |
+| `brightness_control` | stm32f0-embassy | Brightness changed while a sequence plays |
+| `fade_check` | rp-pico | A banding diagnostic: full 16-bit PWM and per-frame step sizes over RTT |
 
-### [STM32F0-Embassy (Async)](stm32f0-embassy/)
-Async examples for STM32F NUCLEO-F072RB using Embassy runtime and async tasks.
-
-**Examples:**
-- `mode_switcher` - Single-LED with 4 sequences (rainbow, police, flame, breathing)
-- `rainbow_capture` - Multi-LED color capture through commands, with one array of sequencers for LEDs of different types
-- `transition_styles` - Single-LED demonstrating all 5 TransitionStyle variants
-- `brightness_control` - Single-LED demonstrating global brightness control
-
-### [RP Pico (Bare-Metal)](rp-pico/)
-Bare-metal examples for Raspberry Pi Pico using `rp-pico` HAL and PWM-based RGB LED control.
-
-**Examples:**
-- `blinky` - Simple RGB LED sequencing with color fading (yellow, cyan, purple)
-- `breathing` - Function-based sequence generating a white breathing effect from a sine wave
-- `fade_check` - Diagnostic for banding: full 16-bit PWM and per-frame step sizes over RTT
+The examples drive common-anode RGB LEDs through PWM. Each board's README gives the wiring and the change for common-cathode LEDs.

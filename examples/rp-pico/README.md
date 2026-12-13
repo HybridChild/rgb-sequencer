@@ -1,28 +1,23 @@
 # Raspberry Pi Pico Examples
 
-Examples for Raspberry Pi Pico board using PWM-based RGB LED control.
+Bare-metal examples for the Raspberry Pi Pico. Each reads `now` from the RP2040's 64-bit microsecond timer, divided by 1000.
 
-- **[blinky](#blinky)** - Simple bare-metal example demonstrating basic RGB LED sequencing with PWM control and a clean, blocking delay approach. Perfect starting point for learning the library on RP2040.
-- **[breathing](#breathing)** - White breathing effect using function-based animation with sine wave modulation. Demonstrates algorithmic color generation and smooth brightness transitions.
-- **[fade_check](#fade_check)** - Diagnostic rather than demo. Runs PWM at the full 16-bit range so slow fades can be inspected for banding, and reports per-frame step sizes over RTT.
+Without a debug probe, build an example and copy it to the Pico in bootloader mode:
 
-## Hardware Setup
+```bash
+cargo build --release --bin blinky
+elf2uf2-rs target/thumbv6m-none-eabi/release/blinky blinky.uf2
+# Copy blinky.uf2 to the RPI-RP2 drive
+```
 
-### RGB LED Connections
+## Hardware
 
-These examples use **one external RGB LED** controlled via PWM. Connect it to the following GPIO pins with appropriate current-limiting resistors:
+One RGB LED:
+- Red   : GPIO2 (PWM1 A)
+- Green : GPIO3 (PWM1 B)
+- Blue  : GPIO4 (PWM2 A)
 
-**LED 1:**
-- **Red**: GPIO2 (PWM1 Channel A)
-- **Green**: GPIO3 (PWM1 Channel B)
-- **Blue**: GPIO4 (PWM2 Channel A)
-- **Common**: 3.3V (for common anode) or GND (for common cathode)
-
-## Common Anode vs Common Cathode
-
-The examples assume a **common anode** RGB LED (common pin connected to 3.3V).
-
-If you have a **common cathode** LED (common pin connected to GND), change the last parameter in `PwmRgbLed::new()` to `false`:
+Put a current-limiting resistor on each channel and connect the common pin to 3.3 V. For a common-cathode LED, connect the common pin to GND and pass `false` as the last argument:
 
 ```rust
 let led = PwmRgbLed::new(red_channel, green_channel, blue_channel, false);
@@ -32,96 +27,24 @@ let led = PwmRgbLed::new(red_channel, green_channel, blue_channel, false);
 
 ### blinky
 
-Simple LED sequencing with blocking delays. Perfect starting point for learning the library.
-
-**Features:**
-- Single RGB LED with colorful blink sequence
-- Sequence built at compile time into a `static`, which the sequencer borrows
-- Infinite loop with Step and Linear transitions
-- Blocking approach using Cortex-M `Delay`
-- Hardware timer (RP2040 Timer peripheral at 1 MHz)
-- Zero-duration steps for instant color changes
-- PWM configuration: 1 kHz with phase-correct mode
-
-**Behavior:**
-1. LED instantly changes to Yellow, then fades to off over 1 second
-2. LED instantly changes to Cyan, then fades to off over 1 second
-3. LED instantly changes to Purple, then fades to off over 1 second
-4. Sequence repeats infinitely
-
-**Run:**
-```bash
-cargo run --release --bin blinky
-```
-
-Or build UF2 and flash via bootloader:
-```bash
-cargo build --release --bin blinky
-elf2uf2-rs target/thumbv6m-none-eabi/release/blinky blinky.uf2
-# Copy blinky.uf2 to RPI-RP2 drive
-```
+Flashes yellow, cyan and purple in turn, each fading to black over a second, forever. The sequence is a `static` the sequencer borrows: a zero-duration `Step` sets each color and a `Linear` step fades it. The loop waits with the Cortex-M `Delay` for as long as the timing hint says. PWM runs phase-correct with `top = 1000`, at about 500 Hz.
 
 ### breathing
 
-White breathing effect using function-based animation. Demonstrates algorithmic sequence generation.
-
-**Features:**
-- Function-based sequence using sine wave modulation, held in a `static`
-- Smooth brightness oscillation (10% to 100%)
-- 4-second breathing cycle (2s fade up, 2s fade down)
-- Hardware timer (RP2040 Timer peripheral at 1 MHz)
-- Continuous animation with 16ms frame rate
-- PWM configuration: 1 kHz with phase-correct mode
-
-**Behavior:**
-- White LED smoothly breathes in and out with a sine wave pattern
-- Brightness oscillates between dim (10%) and full (100%)
-- Creates a calming, natural breathing effect
-- Runs infinitely
-
-**Run:**
-```bash
-cargo run --release --bin breathing
-```
-
-Or build UF2 and flash via bootloader:
-```bash
-cargo build --release --bin breathing
-elf2uf2-rs target/thumbv6m-none-eabi/release/breathing breathing.uf2
-# Copy breathing.uf2 to RPI-RP2 drive
-```
+White breathing between 10 % and 100 % brightness on a 4-second sine. The sequence is function-based and held in a `static`: its color function computes the brightness with `f32` and `libm`, and its timing function asks for continuous servicing, at 16 ms frames.
 
 ### fade_check
 
-Checks slow fades for banding. This is a diagnostic, not a demonstration of the API.
+Checks slow fades for banding; a diagnostic rather than a demonstration of the API.
 
-The other two examples run PWM with `top = 1000`, which maps roughly 65 channel counts onto every duty step — 32x coarser than the Q0.15 progress behind a fade. Banding introduced by the library would disappear into the PWM's own quantization, so this binary uses `top = 65535` with no clock divider. That makes `max_duty_cycle` 65535, the driver's scaling the identity, and the carrier 1.9 kHz.
+At `top = 1000`, as in the other examples, each PWM duty step covers about 65 channel counts, 32× coarser than the Q0.15 progress behind a fade, so banding from the library would vanish into the PWM's own quantization. This binary runs PWM at `top = 65535` with no divider, so `max_duty_cycle` is 65535, the driver's scaling is the identity, and the carrier is 1.9 kHz.
 
-**Features:**
-- Ten-second Linear fades, black to red and black to amber
-- Full 16-bit PWM, so a channel value reaches the LED unchanged
-- Per-ramp step-size statistics over RTT, computed on the device
-- Compile-time constants for the fade duration and per-frame CSV output
+It plays ten-second `Linear` fades from black to red and from black to amber, writes every color `service()` returns, and reports each ramp's step sizes over RTT:
 
-**Expected output:**
 ```
 ramp 0: 623 frames, 622 updates, step 104@3..112@20
 ```
 
-Roughly 625 frames at the 16 ms frame rate, each moving about 105 counts; frame overhead makes the real count slightly lower. `@n` is the frame the extreme landed on, which distinguishes an artifact at a ramp boundary from something inside the fade. **A minimum step of 0 means a frame produced no change, which is what banding is.**
+That is about 625 frames at 16 ms, each moving about 105 counts; frame overhead makes the real count slightly lower. `@n` is the frame the extreme landed on, which tells an artifact at a ramp boundary from one inside the fade. **A minimum step of 0 means a frame produced no change, which is banding.**
 
-**What to look at:** PWM duty is linear in light while channel values are gamma-encoded, so a linear ramp appears to move fastest at the start. Watch the first second out of black — that is where the eye is most able to resolve individual steps.
-
-Every frame writes the color `service()` returned, so the statistics measure the color pipeline and nothing else. **Reverting `top` to 1000 does produce genuine stepping unrelated to the color math**, because it reintroduces the 65-count duty granularity this binary exists to avoid.
-
-**Run:**
-```bash
-cargo run --release --bin fade_check
-```
-
-Or build UF2 and flash via bootloader:
-```bash
-cargo build --release --bin fade_check
-elf2uf2-rs target/thumbv6m-none-eabi/release/fade_check fade_check.uf2
-# Copy fade_check.uf2 to RPI-RP2 drive
-```
+PWM duty is linear in light while channel values are gamma-encoded, so a linear ramp appears fastest at the start: watch the first second out of black, where the eye best resolves single steps. Setting `top` back to 1000 does produce visible stepping, from the PWM rather than the color math. `FADE_MS` and `VERBOSE`, for per-frame CSV output, are constants at the top of the file.

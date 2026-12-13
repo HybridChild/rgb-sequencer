@@ -1,111 +1,37 @@
-# STM32 NUCLEO-F072RB Examples
+# STM32F0 Examples
 
-Examples for STM32F NUCLEO-F072RB board.
+Bare-metal examples for the NUCLEO-F072RB. Each loop services its sequencers when their timing hints say and sleeps in between.
 
-- **[blinky](#blinky)** - Simple bare-metal example demonstrating basic RGB LED sequencing with a clean, blocking delay approach. Perfect starting point for learning the library.
-- **[mode_switcher](#mode_switcher)** - Bare-metal example demonstrating RGB LED control with mode switching using SysTick timing. Features a **function-based breathing sequence** using sine wave animation.
-- **[rainbow_capture](#rainbow_capture)** - Bare-metal example demonstrating smooth rainbow transitions with interactive color capture using SysTick timing and two RGB LEDs.
+## Hardware
 
-## Hardware Setup
+LED 1, used by every example:
+- Red   : PA6 (TIM3_CH1)
+- Green : PA7 (TIM3_CH2)
+- Blue  : PB0 (TIM3_CH3)
 
-### RGB LED Connections
+LED 2, used by `rainbow_capture`:
+- Red   : PA8 (TIM1_CH1)
+- Green : PA9 (TIM1_CH2)
+- Blue  : PA10 (TIM1_CH3)
 
-These examples use **one or two external RGB LEDs** depending on the example. Connect them to the following pins with appropriate current-limiting resistors:
+Put a current-limiting resistor on each channel and connect each LED's common pin to 3.3 V. For a common-cathode LED, connect the common pin to GND and pass `false` as the last argument:
 
-**LED 1 (used by all examples):**
-- **Red**: PA6 (TIM3_CH1)
-- **Green**: PA7 (TIM3_CH2)
-- **Blue**: PB0 (TIM3_CH3)
-- **Common**: 3.3V (for common anode) or GND (for common cathode)
-
-**LED 2 (only used by rainbow_capture):**
-- **Red**: PA8 (TIM1_CH1)
-- **Green**: PA9 (TIM1_CH2)
-- **Blue**: PA10 (TIM1_CH3)
-- **Common**: 3.3V (for common anode) or GND (for common cathode)
-
-### User Button
-
-The rainbow_capture and mode_switcher examples use the onboard user button on PC13 (blue button on Nucleo board).
-
-## Common Anode vs Common Cathode
-
-The examples assume a **common anode** RGB LED (common pin connected to 3.3V).
-
-If you have a **common cathode** LED (common pin connected to GND), change the last parameter in `PwmRgbLed::new()` to `false`:
 ```rust
 let led = PwmRgbLed::new(red_pwm, green_pwm, blue_pwm, false);
 ```
+
+`mode_switcher` and `rainbow_capture` read the blue user button on PC13, and `mode_switcher` shows its mode on the onboard LED, PA5.
 
 ## Examples
 
 ### blinky
 
-Simple LED sequencing with blocking delays. Perfect starting point for learning the library.
-
-**Features:**
-- Single RGB LED with colorful sequence (yellow, cyan, purple)
-- Sequence built at compile time into a `static`, which the sequencer borrows
-- Infinite loop with Step and Linear transitions
-- Blocking approach using HAL's `Delay`
-- Clock kept by the loop itself, advanced by each delay (no SysTick interrupt)
-- Zero-duration steps for instant color changes
-
-**Behavior:**
-1. LED fades from Yellow to off over 1 second
-2. LED fades from Cyan to off over 1 second
-3. LED fades from Purple to off over 1 second
-4. Sequence repeats infinitely
-
-**Run:**
-```bash
-cargo run --release --bin blinky
-```
+Flashes yellow, cyan and purple in turn, each fading to black over a second, forever. The sequence is a `static` the sequencer borrows: a zero-duration `Step` sets each color and a `Linear` step fades it. The loop waits with HAL's blocking `Delay` and keeps its own clock by adding each delay to `now`, so it needs no interrupt.
 
 ### mode_switcher
 
-RGB LED controller with mode switching and function-based sequences.
-
-**Features:**
-- Four modes: Rainbow, Police, Flame, Breathing
-- Function-based sequences for breathing and flame (algorithmic animation)
-- Step-based sequences for rainbow and police
-- All four sequences are `static`s; the sequencer borrows the one for the current mode
-- Mode indicator via onboard LED
-- Services the sequencer only when its timing hint says, polling the button every 10 ms in between
-
-**Behavior:**
-1. On startup, the RGB LED begins rainbow animation
-2. Press button → switches to police mode (red/blue alternating)
-3. Press again → switches to flame mode (flickering orange/yellow fire effect)
-4. Press again → switches to breathing mode (gentle white fade using sine wave)
-5. Press again → back to rainbow animation (cycle repeats)
-6. Onboard LED toggles with each press: on for rainbow and flame, off for police and breathing
-
-**Run:**
-```bash
-cargo run --release --bin mode_switcher
-```
+The button cycles four modes, each a `static` the sequencer borrows: rainbow and police (red and blue alternating) are step-based, flame (flickering orange) and breathing (white on a sine) are function-based. The onboard LED toggles with each press. The loop polls the button every 10 ms and sleeps with `wfi` until the next service or poll; SysTick advances the clock every millisecond.
 
 ### rainbow_capture
 
-Smooth rainbow animation with interactive color capture using two independent RGB LEDs.
-
-**Features:**
-- LED 1: Continuous red → green → blue rainbow cycle
-- LED 2: Captures and displays current color from LED 1 on button press
-- LED 1 borrows a `static` rainbow; LED 2 owns the transition it builds at run time from the captured color
-- Independent sequencer control for multi-LED systems
-- Pause/resume, continuing from the paused position
-- Services the sequencers only when their timing hints say, polling the button every 10 ms in between
-
-**Behavior:**
-1. On startup, LED 1 begins its rainbow animation, LED 2 is off
-2. Press button → LED 1 pauses at current color, LED 2 fades to that same color over 2 seconds
-3. Press button again → LED 1 resumes animation, LED 2 continues holding the captured color
-4. Repeat to capture different colors from the rainbow cycle
-
-**Run:**
-```bash
-cargo run --release --bin rainbow_capture
-```
+LED 1 cycles a red → green → blue rainbow from a `static`. A button press pauses it, and LED 2 fades to the captured color over 2 seconds, through a sequence built at run time and owned by LED 2's sequencer. The next press resumes LED 1 where it paused, and LED 2 holds its color. Servicing and sleep work as in `mode_switcher`.
