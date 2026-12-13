@@ -101,6 +101,11 @@ jobs:
       - name: Check formatting (binary-analyzer/minimal)
         run: cd tools/binary-analyzer/minimal && cargo fmt -- --check
 
+      - name: Check formatting (sizeof-calculator and its probe)
+        run: |
+          cd tools/sizeof-calculator && cargo fmt -- --check
+          cd probe && cargo fmt -- --check
+
   no_std:
     name: no_std Compatibility
     runs-on: ubuntu-latest
