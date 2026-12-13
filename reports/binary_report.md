@@ -1,7 +1,8 @@
 # rgb-sequencer Memory Footprint Analysis
 
-**Generated:** Sat Dec 12 14:44:59 CET 2026  
-**Optimization:** `opt-level = "z"`, LTO enabled
+**Generated:** Sun Dec 13 14:13:26 CET 2026  
+**Toolchain:** rustc 1.100.0 (0ef1bc386 2026-11-09)  
+**Optimization:** `opt-level = "z"`, LTO enabled  
 **Cargo arguments:** `--release --no-default-features`
 
 This analysis uses a minimal reference binary to measure the baseline overhead of rgb-sequencer across different ARM Cortex-M targets.
@@ -186,7 +187,7 @@ There is no LED: the color and hint each `service()` call returns go to `core::h
 - **.data**: Initialized variables (Flash → RAM at startup)
 - **.bss**: Zero-initialized variables (RAM only, no Flash cost)
 
-**Total Flash** = .text + .rodata + .data
+**Total Flash** = .text + .rodata + .data  
 **Total RAM** = .data + .bss + stack
 
 ### Understanding Symbol Analysis
