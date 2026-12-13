@@ -96,7 +96,7 @@ The reasons for these rules are in the Color and Arithmetic sections of [docs/DE
 
 ## Design
 
-[docs/DESIGN.md](docs/DESIGN.md) holds the reasoning behind the crate: the animation mechanism first, then the decisions that make it a Rust crate. Read it before changing behavior, and keep each reason there rather than restating it in this file. A reason that governs a single declaration belongs in that declaration's rustdoc.
+[docs/DESIGN.md](docs/DESIGN.md) holds the reasoning behind the crate: the animation mechanism first, then the decisions involved in building it as a `no_std` Rust crate. Read it before changing behavior, and keep each reason there rather than restating it in this file. A reason that governs a single declaration belongs in that declaration's rustdoc.
 
 ---
 
@@ -223,7 +223,9 @@ This organization keeps source files clean and provides true black-box testing o
 
 The one exception to `tests/` is a `compile_fail` doctest on `build_const()`, which checks that a `static` breaking a rule does not compile; nothing in `tests/` can observe a compile error. Each rule's panic sentence is tested from `tests/` by calling `build_const()` at run time with `#[should_panic(expected = "...")]`. Doc examples are not otherwise doctests.
 
-Private internals are still covered, by reaching them through the public API rather than by exposing them; the Verification section of [docs/DESIGN.md](docs/DESIGN.md) shows how for the easing curves and the loop remainder. Reach for that pattern before concluding something "can only be unit-tested in-file".
+Private internals are still covered, by reaching them through the public API rather than by exposing them. Easing is driven through one black-to-white step of 32768 ms, so the red channel reads back the eased Q0.15 progress at every millisecond. The loop remainder is driven through an endless sequence evaluated at elapsed times around 2^32, 2^40 and `u64::MAX`, against a host-side `%`. Reach for that pattern before concluding something "can only be unit-tested in-file".
+
+Tests run in debug, so overflow checks act as a sanitiser: every intermediate a test reaches is checked, and a non-wrapping operation on a clock value fails a test rather than shipping.
 
 ### Shared Test Infrastructure
 

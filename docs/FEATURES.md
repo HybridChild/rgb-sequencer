@@ -416,10 +416,7 @@ For [function-based sequences](#function-based-sequences), `service()` calls the
 
 ### Timing Accuracy and Drift Prevention
 
-The color shown is the color for `now`, so `service()` needs no precise schedule:
-
-- **No drift**: A late `service()` shows the color for the current time, not a frame behind
-- **Jitter resistant**: Variations in your main loop timing don't accumulate
+The color shown is the color for `now`, so `service()` needs no precise schedule. A late call shows the color for the time it is made, and the lateness delays that one frame and nothing after it.
 
 [The core idea](DESIGN.md#the-core-idea) in DESIGN.md explains why this holds.
 
