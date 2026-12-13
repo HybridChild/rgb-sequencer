@@ -78,7 +78,7 @@ fn main() -> ! {
     // Configure PWM1 for Red (GPIO2/A) and Green (GPIO3/B)
     pwm_slices.pwm1.set_ph_correct();
     pwm_slices.pwm1.set_div_int(125u8); // 125 MHz / 125 = 1 MHz
-    pwm_slices.pwm1.set_top(1000u16); // 1 MHz / 1000 = 1 kHz PWM frequency
+    pwm_slices.pwm1.set_top(1000u16); // Phase-correct: 1 MHz / (2 × 1001) ≈ 500 Hz PWM frequency
     pwm_slices.pwm1.enable();
 
     // Configure PWM2 for Blue (GPIO4/A)
