@@ -4,6 +4,9 @@
 
 set -e
 
+# Every path below is relative to the repository root
+cd "$(dirname "$0")/.."
+
 echo "Cleaning rgb-sequencer workspace..."
 
 # Root project
