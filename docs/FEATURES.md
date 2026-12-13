@@ -8,12 +8,17 @@ An `RgbSequencer` runs one. It holds the state machine and the global brightness
 
 ## Table of Contents
 
+**Defining sequences**
+
 - [Time](#time)
+- [Colors](#colors)
 - [Step-Based Sequences](#step-based-sequences)
 - [Choosing Sequence Capacity](#choosing-sequence-capacity)
 - [Function-Based Sequences](#function-based-sequences)
+
+**Playing sequences**
+
 - [Loading Sequences](#loading-sequences)
-- [Colors](#colors)
 - [State Machine](#state-machine)
 - [Servicing the Sequencer](#servicing-the-sequencer)
 - [Pause and Resume](#pause-and-resume)
@@ -36,9 +41,64 @@ Keep the reading 64 bits wide all the way from the hardware. A 32-bit counter ca
 
 Durations are `u32` milliseconds. One loop of a sequence, and so any one step, lasts at most 2^31 ms (24.8 days); `build()` returns `SequenceError::LoopTooLong` beyond that.
 
+## Colors
+
+The `Rgb` type holds three `u16` channels running `0..=65535`. This is a normalized value rather than a hardware value: the application scales each channel to whatever its hardware wants where it writes the color, as [Writing the Color](#writing-the-color) shows. Sixteen bits doubles as a natural PWM duty, and keeps interpolation fine enough that slow fades show no banding on 8-bit hardware.
+
+```rust
+use rgb_sequencer::{BLACK, Rgb};
+
+let orange = Rgb::from_u8(255, 128, 0);   // 255 maps to exactly 65535
+let dim    = orange.scale(16384);         // 25% - scale factor, 65535 leaves it unchanged
+let blend  = orange.lerp(BLACK, 16384);   // Q0.15 factor, 32768 = fully BLACK
+let (r, g, b) = orange.to_u8();           // for WS2812 and other 8-bit drivers
+```
+
+All of `new`, `from_u8`, `to_u8`, `lerp` and `scale` are `const`, so palettes can be built at compile time.
+
+`scale` and brightness take a factor where 65535 leaves a color unchanged, and `lerp` takes a Q0.15 factor that reaches its target at 32768. [DESIGN.md](DESIGN.md#arithmetic) explains why the two scales differ.
+
+### HSV
+
+The `colors` module converts from HSV, using integer math only:
+
+```rust
+use rgb_sequencer::colors::{degrees, hsv, hue};
+
+let red    = hue(0);
+let green  = hue(degrees(120));
+let pastel = hsv(degrees(200), 32768, 65535);  // half saturation, full value
+```
+
+Hue spans the full color wheel across the whole `u16` range, so rotating is plain addition and wraps for free:
+
+```rust
+current_hue = current_hue.wrapping_add(512);  // no range check needed
+let color = hue(current_hue);
+```
+
+`saturation` and `value` run `0..=65535`. Because a sixth of 65536 is not an integer, only red and cyan sit exactly on a sector boundary, and `degrees()` puts the other primaries and secondaries up to 3 parts from the exact color — invisible at 8 bits, but worth knowing if you assert on exact values.
+
+### Predefined Colors
+
+The library provides constants for common colors:
+
+| Constant | Value |
+|----------|-------|
+| `BLACK` | `Rgb::new(0, 0, 0)` |
+| `RED` | `Rgb::new(FULL, 0, 0)` |
+| `GREEN` | `Rgb::new(0, FULL, 0)` |
+| `BLUE` | `Rgb::new(0, 0, FULL)` |
+| `WHITE` | `Rgb::new(FULL, FULL, FULL)` |
+| `YELLOW` | `Rgb::new(FULL, FULL, 0)` |
+| `CYAN` | `Rgb::new(0, FULL, FULL)` |
+| `MAGENTA` | `Rgb::new(FULL, 0, FULL)` |
+
+`FULL` is also exported, and equals `u16::MAX` (65535).
+
 ## Step-Based Sequences
 
-Step-based sequences define animations as a series of color waypoints with explicit durations and transition styles.
+A step-based sequence is a list of color waypoints, each with a duration and a transition style. It suits a fixed set of stages, such as a blink, a status pattern or a fade between colors. When the color is a calculation rather than a list of stages, use a [function-based sequence](#function-based-sequences).
 
 ### Basic Step Construction
 
@@ -76,7 +136,22 @@ let my_blink: RgbSequenceBuf<2> = SequenceBuilder::new()
 - `TransitionStyle::EaseOut`: fades quickly at first, then slower (quadratic).
 - `TransitionStyle::EaseInOut`: fades slowly at both ends and fastest in the middle (quadratic).
 
-**Performance Note:** All transition styles use fixed-point integer math. Easing costs at most 14 cycles per `service()` over `Linear` on RP2040 (Cortex-M0+), so there is no need to avoid it on non-FPU targets; the [README](../README.md#timing) has the measurements.
+**Performance Note:** Choose a style for how it looks, not what it costs. All styles use fixed-point integer math: interpolating adds about 140 cycles per `service()` over `Step` on RP2040 (Cortex-M0+) and about 55 on RP2350 (Cortex-M33F), and the four interpolating curves are within about 15 cycles of each other. Measurements in [rp2040_benchmarks.md](../reports/rp2040_benchmarks.md) and [rp2350_benchmarks.md](../reports/rp2350_benchmarks.md).
+
+### Loop Count
+
+Control how many times a sequence repeats:
+
+```rust
+// Run once and stop (default)
+.loop_count(LoopCount::Finite(1))
+
+// Run 5 times and stop
+.loop_count(LoopCount::Finite(5))
+
+// Run forever
+.loop_count(LoopCount::Infinite)
+```
 
 ### Zero-Duration Steps
 
@@ -132,21 +207,6 @@ If no `landing_color` is specified, the LED holds the last step's color.
 
 **Validation:** The builder rejects a `landing_color` on an `Infinite` sequence, which never completes.
 
-### Loop Count
-
-Control how many times a sequence repeats:
-
-```rust
-// Run once and stop (default)
-.loop_count(LoopCount::Finite(1))
-
-// Run 5 times and stop
-.loop_count(LoopCount::Finite(5))
-
-// Run forever
-.loop_count(LoopCount::Infinite)
-```
-
 ## Choosing Sequence Capacity
 
 `RgbSequenceBuf<N>` has room for `N` steps, at 12 bytes each, and `N` is a maximum. For a `static`, write the exact count, since every slot is flash. A sequence built at run time needs `N` large enough for the most steps it can be given; `build()` returns `SequenceError::CapacityExceeded` if more are added. [Function-based sequences](#function-based-sequences) have no steps and use `N = 0`.
@@ -168,7 +228,7 @@ for (color, duration_ms) in waypoints {
 let sequence = builder.build()?;
 ```
 
-Unused capacity costs no `service()` time: the step search walks only the steps in use.
+Size `N` for the animation, not for speed. The step search walks only the steps in use, at about 11 cycles per step on RP2040 and 7 on RP2350, so 32 steps cost about 1.5× as much as 4, and unused capacity costs no `service()` time.
 
 ## Function-Based Sequences
 
@@ -208,7 +268,7 @@ A function-based sequence takes two functions:
 #### 1. Color Function: `fn(Rgb, u64) -> Rgb`
 
 Computes the LED color for a given elapsed time:
-- **First parameter**: The base color
+- **First parameter**: The base color given to `from_function()`, unchanged, to modulate, blend, use as a reference or ignore
 - **Second parameter**: Milliseconds elapsed since the sequence started
 - **Returns**: The color to display at this time
 
@@ -227,12 +287,9 @@ static BLUE_PULSE: RgbSequenceBuf<0> =
 
 Tells the sequencer when it needs to be serviced again:
 - **Parameter**: Milliseconds elapsed since the sequence started
-- **Returns**: When to service next, which `service()` returns unchanged
-  - `ServiceTiming::Continuous` - Continuous animation, call `service()` at your desired frame rate
-  - `ServiceTiming::Delay(ms)` - Static color period - the LED needs updating after `ms` milliseconds, a `NonZeroU32` (a zero delay is `Continuous`)
-  - `ServiceTiming::Forever` - Sequence is done - the color holds, and the sequencer moves to `Complete`
+- **Returns**: A [`ServiceTiming`](#understanding-the-return-value), which `service()` returns unchanged
 
-Example with completion:
+Returning `Forever` completes the sequence: the color holds, and the sequencer moves to `Complete`:
 
 ```rust
 fn timed_pulse(elapsed_ms: u64) -> ServiceTiming {
@@ -246,39 +303,7 @@ fn timed_pulse(elapsed_ms: u64) -> ServiceTiming {
 
 #### Elapsed Time Is 64 Bits
 
-Both functions receive the elapsed time as a `u64`, so an effect is correct at any uptime. On a 32-bit target, dividing a `u64` links a 64-bit divide helper (about 900 B on Cortex-M0). An effect that can accept one glitch every 49.7 days can narrow to `u32` first, as `breathing_effect` above does.
-
-### Role of Base Color
-
-The base color passed to `from_function()` reaches the color function unchanged, to modulate, blend, use as a reference or ignore:
-
-```rust
-// Organic fire flicker using multiple sine waves
-fn fire_flicker(base: Rgb, elapsed_ms: u64) -> Rgb {
-    // Restart the time base hourly: an f32 holds whole milliseconds only up to
-    // 2^24 (4.7 hours), and the seam is lost in the flicker.
-    let t = (elapsed_ms as u32 % 3_600_000) as f32 / 1000.0;
-    
-    // Combine multiple frequencies for organic look
-    let flicker1 = libm::sinf(t * 7.0);
-    let flicker2 = libm::sinf(t * 13.0) * 0.5;
-    let flicker3 = libm::sinf(t * 23.0) * 0.25;
-    
-    let combined = (flicker1 + flicker2 + flicker3) / 1.75;
-    let brightness = 0.7 + 0.3 * combined;
-    
-    base.scale((brightness * 65535.0) as u16)
-}
-
-const ORANGE: Rgb = Rgb::from_u8(255, 102, 0);
-
-static FLAME: RgbSequenceBuf<0> =
-    RgbSequenceBuf::from_function(ORANGE, fire_flicker, continuous_timing);
-```
-
-### Step-based vs. Function-based Sequences
-
-Use a step-based sequence for a fixed set of color waypoints, such as a blink, a status pattern or a fade between colors. Use a function-based one when the color is a calculation rather than a list of stages.
+Both functions receive the elapsed time as a `u64`, so an effect is correct at any uptime. On a 32-bit target, dividing a `u64` links a 64-bit divide helper (about 900 B on Cortex-M0). An effect that can accept one glitch every 49.7 days can narrow to `u32` first, as `breathing_effect` above does. An effect that computes in `f32` should also take the time modulo its period before converting: an `f32` holds whole milliseconds only up to 2^24, about 4.7 hours.
 
 ## Loading Sequences
 
@@ -306,72 +331,16 @@ sequencer.load_owned_and_start(fade, now)?;
 sequencer.load(&RAINBOW);  // An owning sequencer can still borrow
 ```
 
-## Colors
+Sizes on a 32-bit target (thumbv6m):
 
-The `Rgb` type holds three `u16` channels running `0..=65535`. This is a normalized value rather than a hardware value: the application scales each channel to whatever its hardware wants, where it writes the color. Sixteen bits doubles as a natural PWM duty, and keeps interpolation fine enough that slow fades show no banding on 8-bit hardware.
+| Type | Size |
+|------|------|
+| `RgbSequenceBuf<N>` | 40 B + 12 B per step |
+| `RgbSequencer`, borrows only | 32 B |
+| `RgbSequencer<RgbSequenceBuf<4>>` | 112 B |
+| `RgbSequencer<RgbSequenceBuf<8>>` | 160 B |
 
-```rust
-use rgb_sequencer::{BLACK, Rgb};
-
-let orange = Rgb::from_u8(255, 128, 0);   // 255 maps to exactly 65535
-let dim    = orange.scale(16384);         // 25% - scale factor, 65535 leaves it unchanged
-let blend  = orange.lerp(BLACK, 16384);   // Q0.15 factor, 32768 = fully BLACK
-let (r, g, b) = orange.to_u8();           // for WS2812 and other 8-bit drivers
-```
-
-All of `new`, `from_u8`, `to_u8`, `lerp` and `scale` are `const`, so palettes can be built at compile time.
-
-`scale` and brightness take a factor where 65535 leaves a color unchanged, and `lerp` takes a Q0.15 factor that reaches its target at 32768. [DESIGN.md](DESIGN.md#arithmetic) explains why the two scales differ.
-
-### HSV
-
-The `colors` module converts from HSV, using integer math only:
-
-```rust
-use rgb_sequencer::colors::{degrees, hsv, hue};
-
-let red    = hue(0);
-let green  = hue(degrees(120));
-let pastel = hsv(degrees(200), 32768, 65535);  // half saturation, full value
-```
-
-Hue spans the full color wheel across the whole `u16` range, so rotating is plain addition and wraps for free:
-
-```rust
-current_hue = current_hue.wrapping_add(512);  // no range check needed
-let color = hue(current_hue);
-```
-
-`saturation` and `value` run `0..=65535`. Because a sixth of 65536 is not an integer, only red and cyan sit exactly on a sector boundary, and `degrees()` puts the other primaries and secondaries up to 3 parts from the exact color — invisible at 8 bits, but worth knowing if you assert on exact values.
-
-### Predefined Colors
-
-The library provides constants for common colors:
-
-```rust
-use rgb_sequencer::{RED, GREEN, BLUE};
-
-static RGB_CYCLE: RgbSequenceBuf<3> = SequenceBuilder::new()
-    .step(RED, 500, TransitionStyle::Step)
-    .step(GREEN, 500, TransitionStyle::Step)
-    .step(BLUE, 500, TransitionStyle::Step)
-    .build_const();
-```
-
-**Available Constants:**
-
-| Constant | Value |
-|----------|-------|
-| `BLACK` | `Rgb::new(0, 0, 0)` |
-| `RED` | `Rgb::new(FULL, 0, 0)` |
-| `GREEN` | `Rgb::new(0, FULL, 0)` |
-| `BLUE` | `Rgb::new(0, 0, FULL)` |
-| `WHITE` | `Rgb::new(FULL, FULL, FULL)` |
-| `YELLOW` | `Rgb::new(FULL, FULL, 0)` |
-| `CYAN` | `Rgb::new(0, FULL, FULL)` |
-| `MAGENTA` | `Rgb::new(FULL, 0, FULL)` |
-
-`FULL` is also exported, and equals `u16::MAX` (65535).
+The [sizeof-calculator](../tools/sizeof-calculator/README.md) estimates them for other capacities, on your host machine.
 
 ## State Machine
 
@@ -387,15 +356,15 @@ A sequencer is always in one of five states, and each control call accepts only 
 
 ### Control Calls and Resulting States
 
-| Method         | Required State                     | Result State | `service()` then returns    |
-|----------------|------------------------------------|--------------|-----------------------------|
-| `load()`, `load_owned()` | Any                      | `Loaded`     | Black                       |
-| `start(now)`   | `Loaded`                           | `Running`    | The sequence from its start |
-| `pause(now)`   | `Running`                          | `Paused`     | The color where it paused   |
-| `resume(now)`  | `Paused`                           | `Running`    | The sequence from the pause |
-| `restart(now)` | `Running`, `Paused`, or `Complete` | `Running`    | The sequence from its start |
-| `stop()`       | `Running`, `Paused`, or `Complete` | `Loaded`     | Black                       |
-| `clear()`      | Any                                | `Idle`       | Black                       |
+| Method                   | Required State                     | Result State |
+|--------------------------|------------------------------------|--------------|
+| `load()`, `load_owned()` | Any                                | `Loaded`     |
+| `start(now)`             | `Loaded`                           | `Running`    |
+| `pause(now)`             | `Running`                          | `Paused`     |
+| `resume(now)`            | `Paused`                           | `Running`    |
+| `restart(now)`           | `Running`, `Paused`, or `Complete` | `Running`    |
+| `stop()`                 | `Running`, `Paused`, or `Complete` | `Loaded`     |
+| `clear()`                | Any                                | `Idle`       |
 
 Calling a method from an invalid state returns `SequencerError::InvalidState`, which names the expected and the actual state. `service(now)` is accepted in every state, and changes state only when a running sequence finishes, moving it to `Complete`.
 
@@ -405,23 +374,9 @@ Control calls only change state, and `service()` turns the state into a color fo
 
 ### Checking State
 
-```rust
-match sequencer.state() {
-    SequencerState::Running => {
-        // Safe to call pause(), stop(), restart()
-    }
-    SequencerState::Paused => {
-        // Safe to call resume(), stop(), restart()
-    }
-    SequencerState::Complete => {
-        // Sequence finished, safe to call restart(), stop(), clear()
-    }
-    _ => {
-        // ... handle other states
-    }
-}
+`state()` returns the current `SequencerState`, and `is_running()` and `is_paused()` test for one state each:
 
-// Convenience methods
+```rust
 if sequencer.is_paused() {
     sequencer.resume(now)?;
 }
@@ -432,6 +387,12 @@ if sequencer.is_paused() {
 `service(now)` returns the color for `now`, with a hint for when to call again. It answers in every state and cannot fail.
 
 ### Understanding the Return Value
+
+The hint is a `ServiceTiming`:
+
+- `Continuous`: the color is changing; call again at your frame rate
+- `Delay(ms)`: the color holds for `ms` milliseconds, a `NonZeroU32`; a timing function that wants no delay returns `Continuous`
+- `Forever`: nothing changes until a control call
 
 ```rust
 let mut led = MyLed::new();
@@ -464,7 +425,7 @@ loop {
 }
 ```
 
-`Forever` says only when to call again: nothing changes until a control call. A running sequence that has finished returns it and moves the sequencer to `Complete`, and an idle, loaded or paused sequencer returns it too, so read `state()` to know whether the sequence finished.
+`Forever` does not mean the sequence finished. A running sequence that has finished returns it and moves the sequencer to `Complete`, but an idle, loaded or paused sequencer returns it too, so read `state()` to know whether the sequence finished.
 
 For [function-based sequences](#function-based-sequences), `service()` calls the [timing function](#2-timing-function-fnu64---servicetiming) internally and forwards its hint.
 
@@ -474,13 +435,12 @@ The color shown is the color for `now`, so `service()` needs no precise schedule
 
 - **No drift**: A late `service()` shows the color for the current time, not a frame behind
 - **Jitter resistant**: Variations in your main loop timing don't accumulate
-- **Synchronization**: Sequencers started and serviced with the same `now` stay exactly in sync
 
 [The core idea](DESIGN.md#the-core-idea) in DESIGN.md explains why this holds.
 
 ### Writing the Color
 
-Convert the color where you write it: a multiply and a shift for a PWM duty of any depth, or `to_u8()` for 8-bit drivers such as the WS2812.
+Convert the color where you write it: a multiply and a shift for a PWM duty of any depth, or `to_u8()` for an 8-bit driver.
 
 ```rust
 fn set_color(&mut self, color: Rgb) {
@@ -636,30 +596,9 @@ LEDs of different types, such as one on TIM1 and one on TIM3, cannot share an ar
 
 In a task-based system (Embassy, an RTOS), the code that decides what an LED shows often runs in a different task from the one that owns its sequencer. A `SequencerCommand` carries a control call as a value, through a channel, to that task.
 
-The LED identifier `Id` is any type you choose, such as a `u8` or an enum, or `()` for a single LED.
-
-### Core Concept
-
-The `SequencerCommand<Id, S>` type packages an action with a target identifier:
+A `SequencerCommand` pairs an `led_id`, of any type you choose, such as a `u8`, an enum or `()` for a single LED, with a `SequencerAction`, which has one variant for each control call: `Load(&'static RgbSequence)`, `LoadOwned(S)`, `Start`, `Stop`, `Pause`, `Resume`, `Restart`, `Clear` and `SetBrightness(u16)`. The task that owns the sequencer passes each to `handle_action`:
 
 ```rust
-pub struct SequencerCommand<Id, S = NoStorage> {
-    pub led_id: Id,
-    pub action: SequencerAction<S>,
-}
-
-pub enum SequencerAction<S = NoStorage> {
-    Load(&'static RgbSequence),
-    LoadOwned(S),
-    Start,
-    Stop,
-    Pause,
-    Resume,
-    Restart,
-    Clear,
-    SetBrightness(u16),
-}
-
 // Send commands from wherever the decision is made
 COMMAND_CHANNEL.send(SequencerCommand::new(0, SequencerAction::Load(&RAINBOW))).await;
 COMMAND_CHANNEL.send(SequencerCommand::new(0, SequencerAction::Start)).await;
