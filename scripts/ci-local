@@ -74,6 +74,12 @@ if [ -d "tools/binary-analyzer/minimal" ]; then
 else
     print_warning "  binary-analyzer/minimal not found, skipping"
 fi
+
+# Check sizeof-calculator and its probe formatting
+print_step "  Checking sizeof-calculator formatting..."
+(cd tools/sizeof-calculator && cargo fmt -- --check)
+(cd tools/sizeof-calculator/probe && cargo fmt -- --check)
+print_success "  sizeof-calculator formatting OK"
 echo ""
 
 # 2. Clippy (no features)
