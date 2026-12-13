@@ -187,7 +187,8 @@ cat > "$REPORT" <<EOF
 # rgb-sequencer Memory Footprint Analysis
 
 **Generated:** $(date)  
-**Optimization:** \`opt-level = "z"\`, LTO enabled
+**Toolchain:** $(rustc --version)  
+**Optimization:** \`opt-level = "z"\`, LTO enabled  
 **Cargo arguments:** \`${CARGO_ARGS[*]}\`
 
 This analysis uses a minimal reference binary to measure the baseline overhead of rgb-sequencer across different ARM Cortex-M targets.
@@ -297,7 +298,7 @@ There is no LED: the color and hint each \`service()\` call returns go to \`core
 - **.data**: Initialized variables (Flash → RAM at startup)
 - **.bss**: Zero-initialized variables (RAM only, no Flash cost)
 
-**Total Flash** = .text + .rodata + .data
+**Total Flash** = .text + .rodata + .data  
 **Total RAM** = .data + .bss + stack
 
 ### Understanding Symbol Analysis
