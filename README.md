@@ -29,7 +29,7 @@ A lightweight Rust library for animating individual RGB LEDs in embedded systems
 ### Add Dependency
 ```toml
 [dependencies]
-rgb-sequencer = "0.3"
+rgb-sequencer = "0.4"
 ```
 
 ### Minimal Example
