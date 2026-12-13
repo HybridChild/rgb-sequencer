@@ -227,3 +227,31 @@ jobs:
       - name: Build benchmark
         working-directory: tools/benchmark/${{ matrix.chip }}
         run: cargo build --release
+
+  sizeof:
+    name: Sizeof Calculator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv6m-none-eabi
+
+      - name: Cache cargo registry
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/registry
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Cache cargo index
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/git
+          key: ${{ runner.os }}-cargo-index-${{ hashFiles('**/Cargo.lock') }}
+
+      # Running it also builds the probe for thumbv6m and reads the sizes back
+      - name: Run sizeof calculator
+        working-directory: tools/sizeof-calculator
+        run: cargo run --release

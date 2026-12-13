@@ -1,7 +1,8 @@
 # RGB Sequencer Memory Footprint Analysis
 
-**Generated:** 2026-12-12 11:46:49  
-**Architecture:** 64-bit host
+**Generated:** 2026-12-13 14:13:20  
+**Toolchain:** rustc 1.100.0 (0ef1bc386 2026-11-09)  
+**Target:** thumbv6m-none-eabi (32-bit)
 
 ## Component Sizes
 
@@ -13,9 +14,9 @@
 | `LoopCount` | 8 B |
 | `ServiceTiming` | 8 B |
 | `SequenceStep` | 12 B |
-| Color function pointer | 8 B |
-| Timing function pointer | 8 B |
-| `&'static RgbSequence` | 16 B |
+| Color function pointer | 4 B |
+| Timing function pointer | 4 B |
+| `&'static RgbSequence` | 8 B |
 
 ## Sequence Memory Usage
 
@@ -25,12 +26,12 @@ A sequence built into a `static` occupies this much flash and no RAM. Function-b
 
 | Capacity | Total Size | Storage Cost | Overhead |
 |----------|------------|--------------|----------|
-| 0 | 56 B | 0 B | 56 B |
-| 4 | 104 B | 48 B | 56 B |
-| 8 | 152 B | 96 B | 56 B |
-| 16 | 248 B | 192 B | 56 B |
-| 32 | 440 B | 384 B | 56 B |
-| 64 | 824 B | 768 B | 56 B |
+| 0 | 40 B | 0 B | 40 B |
+| 4 | 88 B | 48 B | 40 B |
+| 8 | 136 B | 96 B | 40 B |
+| 16 | 232 B | 192 B | 40 B |
+| 32 | 424 B | 384 B | 40 B |
+| 64 | 808 B | 768 B | 40 B |
 
 ## Sequencer Memory Usage
 
@@ -40,17 +41,17 @@ A sequencer that only borrows holds a reference to a `static` sequence. One that
 
 | Total Size |
 |------------|
-| 40 B |
+| 32 B |
 
 ### `RgbSequencer<RgbSequenceBuf<N>>`, owning
 
 | Capacity | Total Size | Sequence Size | Sequencer OH |
 |----------|------------|---------------|--------------|
-| 4 | 128 B | 104 B | 24 B |
-| 8 | 176 B | 152 B | 24 B |
-| 16 | 272 B | 248 B | 24 B |
-| 32 | 464 B | 440 B | 24 B |
-| 64 | 848 B | 824 B | 24 B |
+| 4 | 112 B | 88 B | 24 B |
+| 8 | 160 B | 136 B | 24 B |
+| 16 | 256 B | 232 B | 24 B |
+| 32 | 448 B | 424 B | 24 B |
+| 64 | 832 B | 808 B | 24 B |
 
 ## Command Memory Usage
 
@@ -58,10 +59,10 @@ An action that borrows carries a reference; one for owning sequencers has room f
 
 | Storage | `SequencerAction<S>` | `SequencerCommand<u8, S>` |
 |---------|----------------------|---------------------------|
-| `NoStorage` (borrowing) | 24 B | 32 B |
-| `RgbSequenceBuf<4>` | 104 B | 112 B |
-| `RgbSequenceBuf<8>` | 152 B | 160 B |
-| `RgbSequenceBuf<16>` | 248 B | 256 B |
+| `NoStorage` (borrowing) | 12 B | 16 B |
+| `RgbSequenceBuf<4>` | 88 B | 92 B |
+| `RgbSequenceBuf<8>` | 136 B | 140 B |
+| `RgbSequenceBuf<16>` | 232 B | 236 B |
 
 ## Key Insights
 
@@ -72,4 +73,4 @@ An action that borrows carries a reference; one for owning sequencers has room f
 
 ## Architecture Note
 
-Analysis performed on 64-bit host architecture. Embedded 32-bit targets are smaller wherever a type holds a pointer or `usize` (4 B rather than 8 B), which includes the function pointers, the step count and the `&'static RgbSequence` reference. A `SequenceStep` is the same size on both.
+Sizes are measured by compiling for thumbv6m-none-eabi, where a reference, a function pointer and `usize` take 4 B and a `u64` is aligned to 8 B. A 64-bit host gives every type that holds a pointer or `usize` a larger size.

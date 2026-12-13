@@ -7,4 +7,4 @@ cd tools/sizeof-calculator
 cargo run --release
 ```
 
-It runs on the host, where a reference, a function pointer and `usize` take 8 B. A 32-bit target gives them 4 B, so every size that holds one comes out smaller there; a `SequenceStep` is 12 B on both.
+The sizes are a 32-bit target's, not the host's. The calculator builds the `no_std` crate in `probe/` for `thumbv6m-none-eabi`, where `size_of` is evaluated into a `static`, and reads that `static` back out of the compiled library. It needs the target installed: `rustup target add thumbv6m-none-eabi`.

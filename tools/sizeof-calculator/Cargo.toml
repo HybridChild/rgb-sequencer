@@ -5,8 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
-rgb-sequencer = { path = "../.." }
+rgb-sequencer-sizeof-probe = { path = "probe" }
 chrono = "0.4"
+object = { version = "0.37", default-features = false, features = ["read", "std"] }
 
 [profile.release]
 opt-level = 3
